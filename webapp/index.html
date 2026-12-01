@@ -51,12 +51,15 @@
   .capture input::placeholder{color:var(--faint)}
   .capture button{font:inherit;font-weight:600;font-size:13px;color:#fff;background:var(--accent);border:0;padding:8px 16px;cursor:pointer}
   .capture button:hover{background:var(--accent-2)}
+  /* 2026-12-01: "마감일 필수" 요청 — 캡처 바·그룹별 "+ 할일 추가"에 날짜 입력을 추가.
+     .capture input의 flex:1을 그대로 받으면 제목 입력창과 똑같이 늘어나버려서 고정폭으로 좁힘. */
+  .capture input.capdue{flex:0 0 128px;font-size:13px}
+  .pjadd input.pjadddue{flex:0 0 128px;border-left:1px solid var(--line-2);padding-left:8px;font-size:13px}
   .pjadd{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line-2);padding:8px 2px}
   .pjadd input{flex:1;font:inherit;font-size:13.5px;color:var(--text);background:transparent;border:0;outline:none;padding:6px 0}
   .pjadd input::placeholder{color:var(--faint)}
   .pjadd button{font:inherit;font-weight:600;font-size:12px;color:#fff;background:var(--accent);border:0;padding:6px 12px;cursor:pointer}
   .pjadd button:hover{background:var(--accent-2)}
-  .pjadd input.pjaddtag{flex:0 0 110px;border-left:1px solid var(--line-2);padding-left:8px}
   /* ===== 홈: 왼쪽 본문 + 오른쪽 보드 ===== */
   .homegrid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:22px;align-items:start}
   .homemain{min-width:0}
@@ -115,27 +118,23 @@
   .tri.inbmenu button,.tri.inbmenu select{text-align:left;width:100%;padding:5px 4px}
   .tri.inbmenu .arch{opacity:1}
   /* 진행사항·회고는 책상에서 쓰는 칸 — 좁은 화면에선 숨겨서 표가 안 눌리게
-     (칸 순서: 1체크 2할일 3진행사항 4회고 5마감 6예상 7중요) */
+     (칸 순서: 1체크 2할일 3진행사항 4회고 5예상 6중요 — 2026-12-01에 마감은 제목 옆으로
+     옮겨서 더는 별도 칸이 아님) */
   @media (max-width:680px){
     .pjsec thead th:nth-child(3),.pjsec thead th:nth-child(4),
     .pjsec td.prgcell,.pjsec td.rvwcell{display:none}
-    /* 오늘의 집중·마감 임박 표는 프로젝트 칸까지 있으면 제목이 심하게 줄바꿈돼서 뺌
-       (프로젝트별로 묶인 아래 월간 표에선 어차피 안 보이는 칸이라 여기만 해당) */
-    .blk table.tbl thead th:nth-child(3),.blk table.tbl td.pj{display:none}
-    /* 오늘의 집중에 추가된 회고 칸도 프로젝트 월간 표와 같은 이유로 책상에서 쓰는 칸이라
-       모바일에서 숨김(2026-10-03) — 마감 임박 표는 이 칸이 없어서(nth-child(4)=마감) #todayTable로
-       범위를 좁혀야 그 표의 마감 헤더가 같이 숨는 걸 막음 */
-    #todayTable thead th:nth-child(4),#todayTable td.rvwcell{display:none}
+    /* 오늘의 집중 표의 회고 칸도 프로젝트 월간 표와 같은 이유로 책상에서 쓰는 칸이라
+       모바일에서 숨김(2026-10-03, 2026-12-01에 마감 칸이 제목 옆으로 옮겨가며 회고가
+       3번째 칸이 됨) — 마감 임박 표는 이 칸이 없어서 #todayTable로 범위를 좁혀야 함 */
+    #todayTable thead th:nth-child(3),#todayTable td.rvwcell{display:none}
     /* 마우스 드래그 전용 손잡이 — 터치에선 애초에 동작 안 해서 자리만 차지하니 숨김 */
     .pjhandle,.subdrag{display:none}
-    /* 호버해야만 보이던 버튼들 — 삭제·이름변경·반복설정·하위로 옮기기·링크삭제·
+    /* 호버해야만 보이던 버튼들 — 삭제·반복설정·하위로 옮기기·링크삭제·
        하위항목의 날짜/오늘 지정까지. 터치엔 호버 자체가 없어서 지금까진 존재하는지도
        몰랐거나 알아도 못 눌렀던 것들 — 항상 옅게라도 보이게(회의안건·링크 보드와 같은 처리) */
-    .rowdel,.pjdel,.pjren,.subadd0,.subitem .sdel,.rowbtn,.nest,.lkrow .lkdel,.crEditTog{opacity:.5!important}
+    .rowdel,.subadd0,.subitem .sdel,.rowbtn,.nest,.lkrow .lkdel,.crEditTog{opacity:.5!important}
     .sdue2,.stoday,.subitem .remindicon{opacity:.5!important}
     .sdue2.has,.stoday.has,.subitem .remindicon.has{opacity:.9!important}
-    /* 마감 셀 탭 영역을 모바일에서 한 번 더 키움(44px 권장 터치 영역에 더 가깝게) */
-    td.due{padding:17px 10px}
     /* ✎(주기 수정)와 ✕(삭제)가 나란히 붙어있어서 모바일에서 손가락으로 정확히 못 누르고
        엉뚱한 걸 누르거나 헛짚던 문제 — 실제 탭 가능 영역을 키우고(패딩+음수 마진으로
        시각적 크기는 유지) 둘 사이 간격도 벌림 */
@@ -429,13 +428,12 @@
   th.num{text-align:right}
   .ttl{letter-spacing:-.01em;cursor:text}
   .subctx{color:var(--faint);font-size:11.5px;margin-left:6px}
-  .pj{color:var(--faint);font-size:12.5px;white-space:nowrap}
-  .due{position:relative;font-family:var(--mono);font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
-  /* 탭 영역이 너무 작다는 제보(2026-11-17) — 글자 크기만큼만 좁던 셀(.tbl td의 6px 8px
-     패딩뿐)을 실제 터치 권장 최소(44px)에 가깝게 키움. .dueip가 이 td에 position:absolute;
-     inset:0으로 덮이므로(아래) 패딩이 커지면 탭 영역도 같이 커짐 — 별도 히트존 계산 불필요.
-     td.due로 특이도를 .tbl td(0,1,1)와 동률로 맞추고 소스 순서로 이기게 함. */
-  td.due{min-width:46px;padding:14px 10px;text-align:center}
+  /* 2026-12-01: "마감을 제목 옆으로" 요청 — 마감이 더는 표의 별도 칸(<td>)이 아니라
+     제목 바로 옆에 붙는 작은 인라인 조각(.due)이 됨. 탭 영역은 글자 크기만큼으로 줄었지만
+     (예전엔 44px 권장치까지 키운 전례가 있었음) 제목 옆에 바로 보이게 하는 "깔끔하게" 요청이
+     그 트레이드오프보다 우선이라는 명시적 지시로 판단. position:relative는 .dueip(아래)가
+     그 자리에 겹쳐 앉기 위한 기준점으로 여전히 필요. */
+  .due{position:relative;display:inline-block;vertical-align:middle;margin-left:7px;padding:1px 5px;font-family:var(--mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
   .due.over{color:var(--text);font-weight:700}
   /* 마감 셀 — 실제 <input type="date">를 셀 전체에 투명하게 겹쳐서 "진짜 탭"이 그 input에
      바로 떨어지게 함(2026-10-03, "마감설정이 안 되고 있다" 제보 — 숨겨둔 input에 JS로
@@ -496,7 +494,6 @@
   .duewrap.collapsed{display:none}
   .arch{color:var(--faint);cursor:pointer;font-size:11px;opacity:0;border:0;background:none;font-family:inherit;padding-left:8px}tr:hover .arch{opacity:1}tr.done .arch{opacity:.75;color:var(--accent)}
   .pjhandle{cursor:grab;color:var(--faint);font-size:12px;margin-right:2px;user-select:none}
-  .pjdel{color:var(--faint);cursor:pointer;font-size:12px;padding:0 6px;opacity:0}.pjsec:hover .pjdel{opacity:.9}.pjdel:hover{color:#c0392b}
   .pjsec.dragging{opacity:.4}.pjsec.dropbefore{border-top:2px solid var(--accent)}
   .donerow{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid var(--line)}
   .donerow .rt{text-decoration:line-through;color:var(--faint)}
@@ -516,13 +513,13 @@
   .subnew{margin-top:5px;width:100%;max-width:320px;font:inherit;font-size:12.5px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);padding:4px 0;outline:none}
   .subnew:focus{border-bottom-color:var(--accent)}
   .subitem.flash{background:var(--accent-wash);outline:2px solid var(--accent);outline-offset:-2px;transition:background .2s}
-  .pjren{cursor:pointer;font-size:12px;padding:0 4px;opacity:0}.pjsec:hover .pjren{opacity:.9}
   .rowbtn{font:inherit;font-size:11px;color:var(--faint);background:none;border:0;cursor:pointer;opacity:0;padding-left:7px}tr:hover .rowbtn{opacity:.7}.rowbtn:hover{color:var(--accent)}
   .sdue2{font-family:var(--mono);font-size:10.5px;color:var(--faint);cursor:pointer;margin-left:auto;opacity:0;padding:0 4px}.subitem:hover .sdue2{opacity:1}.sdue2.has{opacity:.9;color:var(--accent)}
   .stoday{font-family:var(--mono);font-size:10.5px;color:var(--faint);cursor:pointer;margin-left:auto;opacity:0;padding:0 4px}.subitem:hover .stoday{opacity:1}.stoday.has{opacity:.9;color:var(--accent)}
-  .rowtag{font-family:var(--mono);font-size:11px;color:var(--accent);background:var(--accent-wash);padding:1px 6px;margin-left:7px;cursor:text;outline:none}
-  .rowtag:before{content:'#'}.rowtag:empty:before{content:'+ 태그';color:var(--faint);background:none}
-  .rowtag:focus{outline:1px solid var(--accent)}
+  /* 2026-12-01: 주머니 전용 "대분류" 드롭다운 — 홈 3그룹 태그(자유 텍스트) 기능을 없애면서,
+     주머니에서만 이걸 고르면 그 대분류(일/일상)로 바로 옮겨가는 고정 선택지로 대체함.
+     .pjcat와 같은 작은 select 스타일을 그대로 재사용. */
+  .pocketcat{margin-left:7px}
   .subdrag{cursor:grab;color:var(--faint);font-size:11px;opacity:0;user-select:none}.subitem:hover .subdrag{opacity:.55}
   .subitem.subdragging{opacity:.4}
   .nest{color:var(--faint);cursor:pointer;font-size:11px;opacity:0;padding-left:8px;border:0;background:none;font-family:inherit}tr:hover .nest{opacity:.7}.nest:hover{color:var(--accent)}
@@ -772,7 +769,7 @@
   <div id="nestBar" class="nestbar hidden"></div>
   <div id="searchView" class="hidden"></div>
   <div id="home">
-    <div class="capture"><input id="capIn" placeholder="머릿속에 있는 거, 일단 여기 다 던져…" aria-label="빠른 캡처"><button id="capBtn">담기</button><button id="capToday" class="btn-s" title="오늘의 집중으로 바로">오늘</button></div>
+    <div class="capture"><input id="capIn" placeholder="머릿속에 있는 거, 일단 여기 다 던져…" aria-label="빠른 캡처"><input id="capDue" class="capdue" type="date" aria-label="마감일(필수)" title="마감일 — 꼭 넣어야 담겨요"><button id="capBtn">담기</button><button id="capToday" class="btn-s" title="오늘의 집중으로 바로">오늘</button></div>
     <p class="caphint">뭐든 던지면 <a class="goPocket" id="goPocket">주머니(<span id="capCount">0</span>)</a>에 쌓여요 · 나중에 프로젝트로 옮기면 돼요</p>
     <div class="homeseg" id="homeSeg">
       <span class="on" data-hs="main">할일</span>
@@ -782,9 +779,9 @@
       <div class="homemain">
         <section class="blk todayzone">
           <div class="bhead"><h2>오늘의 집중</h2><div class="r">오늘 <input class="hours" id="hours" type="number" min="0" max="16" value="4">시간 <span class="budget" id="budget"></span> <button class="btn-s hidden" id="archAll" data-act="archive-all"></button></div></div>
-          <table class="tbl" id="todayTable"><thead><tr><th></th><th>할일</th><th>프로젝트</th><th>회고</th><th>마감</th><th class="num">예상</th><th>중요</th></tr></thead><tbody id="todayBody"></tbody></table>
-          <div class="bhead duetog" id="dueTog" style="margin-top:14px" role="button" tabindex="0" aria-expanded="true"><h2>마감 임박 · 밀린 것</h2><span class="chev">▾</span></div>
-          <div class="duewrap"><table class="tbl"><thead><tr><th></th><th>할일</th><th>프로젝트</th><th>마감</th><th class="num">상태</th><th>중요</th></tr></thead><tbody id="dueBody"></tbody></table></div>
+          <table class="tbl" id="todayTable"><thead><tr><th></th><th>할일</th><th>회고</th><th class="num">예상</th><th>중요</th></tr></thead><tbody id="todayBody"></tbody></table>
+          <div class="bhead duetog" id="dueTog" style="margin-top:14px" role="button" tabindex="0" aria-expanded="false"><h2>마감 임박 · 밀린 것</h2><span class="chev">▾</span></div>
+          <div class="duewrap collapsed"><table class="tbl"><thead><tr><th></th><th>할일</th><th class="num">상태</th><th>중요</th></tr></thead><tbody id="dueBody"></tbody></table></div>
           <div id="homeRoutineTracker"></div>
         </section>
       </div>
@@ -1050,7 +1047,6 @@
   var prgOpen={};        // 진행 기록 펼침 상태 (todoId→bool, 세션 한정)
   var remindOpen={};     // ⏰ 알림 설정 박스 펼침 상태 (todoId→bool, 세션 한정)
   var subRemindOpen={};  // 하위 항목 ⏰ 알림 설정 박스 펼침 상태 (2026-09-30, "todoId:서브인덱스"→bool, 세션 한정)
-  var hgTag={inbox:'',work:'',daily:''}; // 홈 하단 주머니/일/일상 그룹별 태그 필터 상태 (세션 한정)
   var expanded={};       // 하위 항목 펼침 상태 (id→bool, 세션 한정)
   var nestSource=null;   // '하위로 이동' 중인 할일 id
   var state={ws:'일',hours:4,theme:null,calMonth:new Date().getMonth(),calYear:new Date().getFullYear(),curFolder:'전체',curMemo:null,todos:[],memos:[],settings:{},uid:null,tab:'home',q:'',artists:[],artworks:[],artSel:{type:'none'},month:'',agenda:[],links:[],progress:[],journal:[],jDate:'',routines:[],calRoutines:[]};
@@ -1483,8 +1479,11 @@
   // 마감 셀 공용 — 실제 <input type="date">를 셀에 투명하게 겹쳐서 진짜 탭으로 네이티브
   // 캘린더가 열리게 함(showPicker()를 대신 호출해주던 예전 방식이 실기기에서 안 열리는
   // 문제가 있어서 2026-10-03에 교체, 아래 input.dueip change 델리게이트가 저장을 처리)
-  function dueCellHtml(id,due,over){
-    return '<td class="due'+(over?' over':'')+'"><span class="duetxt">'+mmdd(due)+'</span><input type="date" class="dueip" data-id="'+id+'" value="'+(due||'')+'"></td>';
+  // 2026-12-01: "마감을 제목 옆으로" — 더는 표의 별도 <td>가 아니라 제목 span 바로 다음에
+  // 끼워 넣는 인라인 조각. due가 없으면 아무것도 안 보여줌(빈 입력칸만 덩그러니 떠 있는 걸
+  // 피하려고) — 그래도 input 자체는 항상 심어둬서 "+마감" 느낌으로 눌러 지정할 수 있게 함.
+  function dueInlineHtml(id,due,over){
+    return '<span class="due'+(over?' over':'')+'"><span class="duetxt">'+(due?mmdd(due):'+마감')+'</span><input type="date" class="dueip" data-id="'+id+'" value="'+(due||'')+'"></span>';
   }
   function daysTo(iso){if(!iso)return null;return Math.round((new Date(iso)-new Date(todayISO()))/86400000);}
   function priority(t){var s=t.imp*25,d=daysTo(t.due);if(d!==null){if(d<0)s+=100;else if(d<=1)s+=60;else if(d<=3)s+=30;}if(t.est&&t.est<=20)s+=10;return s;}
@@ -1554,17 +1553,17 @@
     return '<tr class="subrow" data-id="'+t.id+'"><td colspan="'+cols+'"><div class="subwrap">'+items+'<input class="subnew" data-act="subnew" placeholder="+ 하위 항목 추가 후 Enter" aria-label="하위 항목 추가"></div></td></tr>';}
   function taskRow(t){var over=(daysTo(t.due)!==null&&daysTo(t.due)<0);
     return '<tr data-id="'+t.id+'"'+(t.done?' class="done"':'')+'><td class="ckcell"><span class="ck" data-act="done" role="checkbox" tabindex="0">'+svg()+'</span></td>'+
-      '<td><span class="ttl" data-act="edit">'+esc(t.title)+'</span>'+(t.memoId?'<a class="memolink" data-act="memo" title="연결된 메모">📝</a>':'')+remindIconHtml(t)+subTogHtml(t)+(t.done?'<button class="arch" data-act="archive">완료함으로</button>':'<button class="nest" data-act="nest">⤵하위로</button>')+'<span class="rowdel" data-act="del">✕</span></td>'+
-      '<td class="pj">'+esc(t.project||'—')+'</td><td class="rvwcell"><span class="rvw" data-act="rvw" contenteditable="true" title="회고 — 끝내고 나서 한 마디">'+esc(t.review||'')+'</span></td>'+dueCellHtml(t.id,t.due,over)+
-      '<td class="num"><span class="est" data-act="est" contenteditable="true">'+fmtEst(t.est)+'</span></td><td class="imp" data-act="imp">'+dots(t.imp)+'</td></tr>'+remindRowHtml(t,7)+subRowHtml(t,7);}
+      '<td><span class="ttl" data-act="edit">'+esc(t.title)+'</span>'+dueInlineHtml(t.id,t.due,over)+(t.memoId?'<a class="memolink" data-act="memo" title="연결된 메모">📝</a>':'')+remindIconHtml(t)+subTogHtml(t)+(t.done?'<button class="arch" data-act="archive">완료함으로</button>':'<button class="nest" data-act="nest">⤵하위로</button>')+'<span class="rowdel" data-act="del">✕</span></td>'+
+      '<td class="rvwcell"><span class="rvw" data-act="rvw" contenteditable="true" title="회고 — 끝내고 나서 한 마디">'+esc(t.review||'')+'</span></td>'+
+      '<td class="num"><span class="est" data-act="est" contenteditable="true">'+fmtEst(t.est)+'</span></td><td class="imp" data-act="imp">'+dots(t.imp)+'</td></tr>'+remindRowHtml(t,5)+subRowHtml(t,5);}
   function renderToday(){
     var body=document.getElementById('todayBody');
     var list=wsTodos().filter(function(t){
       if(t.today||daysTo(t.due)===0)return true;
       return (t.subs||[]).some(function(s){return !s.d&&(s.today||daysTo(s.due)===0);});});
     var pick=list.slice().sort(function(a,b){return (a.done-b.done)||(priority(b)-priority(a));});
-    var html='<tr class="grp"><td colspan="7">오늘 할 일</td></tr>';
-    html+=pick.length?pick.map(taskRow).join(''):'<tr><td colspan="7" class="empty">주머니·프로젝트에서 오늘 할 일을 골라 담아보세요</td></tr>';
+    var html='<tr class="grp"><td colspan="5">오늘 할 일</td></tr>';
+    html+=pick.length?pick.map(taskRow).join(''):'<tr><td colspan="5" class="empty">주머니·프로젝트에서 오늘 할 일을 골라 담아보세요</td></tr>';
     body.innerHTML=html;
     var mins=list.filter(function(t){return !t.done;}).reduce(function(s,t){return s+(t.est||0);},0);
     var cap=(+state.hours||0)*60,bd=document.getElementById('budget');
@@ -1579,10 +1578,10 @@
       if(!t.done)(t.subs||[]).forEach(function(s,i){if(s.due&&!s.d)list.push({t:t,due:s.due,sub:s,i:i});});
     });
     list.sort(function(a,b){return a.due<b.due?-1:1;});list=list.slice(0,12);
-    if(!list.length){body.innerHTML='<tr><td colspan="6" class="empty">마감 있는 할일이 없어요</td></tr>';return;}
+    if(!list.length){body.innerHTML='<tr><td colspan="4" class="empty">마감 있는 할일이 없어요</td></tr>';return;}
     body.innerHTML=list.map(function(x){var t=x.t,s=x.sub,d=daysTo(x.due),over=d<0;var stat=over?('<span style="color:var(--text);font-weight:700">'+(-d)+'일 지남</span>'):(d===0?'오늘':d+'일 남음');
-      if(!s)return '<tr data-id="'+t.id+'"><td class="ckcell"><span class="ck" data-act="done" role="checkbox" tabindex="0">'+svg()+'</span></td><td><span class="ttl" data-act="edit">'+esc(t.title)+'</span></td><td class="pj">'+esc(t.project||'—')+'</td>'+dueCellHtml(t.id,x.due,over)+'<td class="num">'+stat+'</td><td class="imp" data-act="imp">'+dots(t.imp)+'</td></tr>';
-      return '<tr data-id="'+t.id+'"><td class="ckcell"><span class="sck" data-act="subck" data-i="'+x.i+'" role="checkbox" tabindex="0">'+svg()+'</span></td><td><span class="stt" data-act="subedit" data-i="'+x.i+'">'+esc(s.t)+'</span><span class="subctx">↳ '+esc(t.title)+'</span></td><td class="pj">'+esc(t.project||'—')+'</td><td class="due'+(over?' over':'')+'" data-act="subdue" data-i="'+x.i+'">'+mmdd(x.due)+'</td><td class="num">'+stat+'</td><td class="imp">—</td></tr>';}).join('');}
+      if(!s)return '<tr data-id="'+t.id+'"><td class="ckcell"><span class="ck" data-act="done" role="checkbox" tabindex="0">'+svg()+'</span></td><td><span class="ttl" data-act="edit">'+esc(t.title)+'</span>'+dueInlineHtml(t.id,x.due,over)+'</td><td class="num">'+stat+'</td><td class="imp" data-act="imp">'+dots(t.imp)+'</td></tr>';
+      return '<tr data-id="'+t.id+'"><td class="ckcell"><span class="sck" data-act="subck" data-i="'+x.i+'" role="checkbox" tabindex="0">'+svg()+'</span></td><td><span class="stt" data-act="subedit" data-i="'+x.i+'">'+esc(s.t)+'</span><span class="due'+(over?' over':'')+'" data-act="subdue" data-i="'+x.i+'">'+mmdd(x.due)+'</span><span class="subctx">↳ '+esc(t.title)+'</span></td><td class="num">'+stat+'</td><td class="imp">—</td></tr>';}).join('');}
   function projectNames(){var s={};wsTodos().forEach(function(t){if(t.project)s[t.project]=1;});return Object.keys(s);}
   function fmtDone(iso){if(!iso)return '—';var d=new Date(iso);if(isNaN(d.getTime()))return '—';return (d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
   // ===== 2026-11-16: 프로젝트별 섹션 → 주머니/일/일상 3분류(토글) + 태그(=프로젝트명) 필터로 재구조 =====
@@ -1649,35 +1648,35 @@
     if(!document.getElementById('groupBubble').classList.contains('hidden')&&!e.target.closest('#groupBubble'))hideGroupBubble();
   });
   document.getElementById('groupBubbleClose').addEventListener('click',hideGroupBubble);
+  // 2026-12-01: "태그는 쓸모없음 → 없애고, 주머니에서만 대분류 드롭다운으로" 요청 —
+  // 홈 3그룹(주머니/일/일상)의 자유 텍스트 태그(.rowtag)·태그 필터(.hgtagsel)·태그별
+  // 이름변경/삭제/카테고리변경(catCtl)을 전부 걷어냄. 주머니 행에만 이 드롭다운을 달아서
+  // "일"/"일상"을 고르면 그 대분류로 즉시 옮겨감(= addToGroup이 태그 없이 추가할 때 쓰던
+  // 일반적인 기본 프로젝트명 그대로 재사용 — moveToGroup 참고). 일/일상 그룹 안에서는 더는
+  // 어떤 태그(프로젝트명)를 가졌는지 화면에 안 보여줌(관리할 UI 자체가 없어졌으므로).
+  function pocketCatHtml(){
+    return '<select class="pjcat pocketcat" data-act="pocket-cat" title="대분류 선택 — 고르면 그 대분류로 옮겨가요"><option value="">대분류</option><option value="work">일</option><option value="daily">일상</option></select>';
+  }
+  function moveToGroup(t,grp){
+    var proj=grp==='daily'?'일상':'일반';
+    t.project=proj;t.bucket='active';
+    if(!(state.settings.projCategory&&state.settings.projCategory[proj]))setProjCategory(proj,grp==='daily'?'일상':'업무');
+    putTodo(t);renderProjects();showToast((grp==='daily'?'일상':'일')+'으로 옮겼어요');
+  }
   function renderProjects(){
     var wrap=document.getElementById('projAll');if(!wrap)return;
     var m=state.month||thisMonth(),all=wsTodos();
     document.getElementById('capCount').textContent=all.filter(function(t){return !t.project;}).length;
     wrap.innerHTML=HOME_GROUPS.map(function(g){
       // 주머니는 달 상관없이 전부, 일/일상은 지금 보고 있는 달만(월이 안 정해진 예전 할일은 tMonth()가 이번 달로 쳐줌)
-      var pool=groupPool(g.key);
-      var tags=[];pool.forEach(function(t){if(t.project&&tags.indexOf(t.project)<0)tags.push(t.project);});tags.sort();
-      var tagSel=hgTag[g.key]||'';if(tagSel&&tags.indexOf(tagSel)<0)tagSel='';
-      var items=pool.filter(function(t){return !tagSel||t.project===tagSel;}).sort(sortByDueThenImp);
+      var items=groupPool(g.key).sort(sortByDueThenImp);
       var rows=items.map(function(t){var over=(daysTo(t.due)!==null&&daysTo(t.due)<0);
-        var tagHtml='<span class="rowtag" data-act="row-tag" contenteditable="true" title="태그 — 비우면 주머니로">'+esc(t.project||'')+'</span>';
-        return '<tr data-id="'+t.id+'" data-grp="'+g.key+'"'+(t.done?' class="done"':'')+'><td class="ckcell"><span class="ck" data-act="done" role="checkbox" tabindex="0">'+svg()+'</span></td><td><span class="ttl" data-act="edit">'+esc(t.title)+'</span>'+tagHtml+(t.rolled?'<span class="rolled" title="지난달에 안 끝나서 따라온 항목">↩︎이월</span>':'')+(t.routineId?'<span class="rolled" title="상시업무에서 자동으로 올라온 항목">상시</span>':'')+remindIconHtml(t)+subTogHtml(t)+'<button class="rowbtn" data-act="toggle-today" title="오늘의 집중">'+(t.today?'오늘✓':'오늘')+'</button>'+(t.memoId?'<a class="memolink" data-act="memo" title="연결된 메모">📝</a>':'')+(t.done?'<button class="arch" data-act="archive">완료함으로</button>':'<button class="nest" data-act="nest">⤵하위로</button>')+'<span class="rowdel" data-act="del">✕</span></td><td class="prgcell">'+prgCellHtml(t)+'</td><td class="rvwcell"><span class="rvw" data-act="rvw" contenteditable="true" title="회고 — 끝내고 나서 한 마디">'+esc(t.review||'')+'</span></td>'+dueCellHtml(t.id,t.due,over)+'<td class="num"><span class="est" data-act="est" contenteditable="true">'+fmtEst(t.est)+'</span></td><td class="imp" data-act="imp">'+dots(t.imp)+'</td></tr>'+prgRowHtml(t)+remindRowHtml(t,7)+subRowHtml(t,7);}).join('');
+        return '<tr data-id="'+t.id+'" data-grp="'+g.key+'"'+(t.done?' class="done"':'')+'><td class="ckcell"><span class="ck" data-act="done" role="checkbox" tabindex="0">'+svg()+'</span></td><td><span class="ttl" data-act="edit">'+esc(t.title)+'</span>'+dueInlineHtml(t.id,t.due,over)+(g.key==='inbox'?pocketCatHtml():'')+(t.routineId?'<span class="rolled" title="상시업무에서 자동으로 올라온 항목">상시</span>':'')+remindIconHtml(t)+subTogHtml(t)+'<button class="rowbtn" data-act="toggle-today" title="오늘의 집중">'+(t.today?'오늘✓':'오늘')+'</button>'+(t.memoId?'<a class="memolink" data-act="memo" title="연결된 메모">📝</a>':'')+(t.done?'<button class="arch" data-act="archive">완료함으로</button>':'<button class="nest" data-act="nest">⤵하위로</button>')+'<span class="rowdel" data-act="del">✕</span></td><td class="prgcell">'+prgCellHtml(t)+'</td><td class="rvwcell"><span class="rvw" data-act="rvw" contenteditable="true" title="회고 — 끝내고 나서 한 마디">'+esc(t.review||'')+'</span></td><td class="num"><span class="est" data-act="est" contenteditable="true">'+fmtEst(t.est)+'</span></td><td class="imp" data-act="imp">'+dots(t.imp)+'</td></tr>'+prgRowHtml(t,6)+remindRowHtml(t,6)+subRowHtml(t,6);}).join('');
       var dn=items.filter(function(t){return t.done;}).length;
-      var emptyMsg=g.key==='inbox'?'주머니가 비었어요 ✓':(tagSel?('#'+esc(tagSel)+' — '+monthLabel(m)+'엔 아직 없어요'):(monthLabel(m)+'엔 아직 없어요'));
-      var tagOpts='<option value="">전체</option>'+tags.map(function(tg){return '<option value="'+esc(tg)+'"'+(tagSel===tg?' selected':'')+'>#'+esc(tg)+'</option>';}).join('');
-      var catCtl='';
-      if(tagSel){
-        var pjm=hasMemoLinkProject&&state.memos.filter(function(x){return x.linkproject===tagSel;})[0];
-        catCtl='<select class="pjcat" data-act="proj-cat" data-proj="'+esc(tagSel)+'" title="일상/업무/개인작업 — 분류 기준">'+JOURNAL_CATS.map(function(c){return '<option value="'+c+'"'+(projCategory(tagSel)===c?' selected':'')+'>'+c+'</option>';}).join('')+'</select>'
-          +(pjm?'<span class="memolink" data-act="pj-memo" data-proj="'+esc(tagSel)+'" title="연결된 메모 열기">📝</span>':'')
-          +'<span class="pjren" data-act="proj-rename" data-proj="'+esc(tagSel)+'" title="태그 이름 변경">✎</span>'
-          +'<span class="pjdel" data-act="proj-del" data-proj="'+esc(tagSel)+'" title="태그(프로젝트) 삭제">✕</span>';
-      }
-      var addHtml=g.key==='inbox'?'<input class="pjaddin" placeholder="+ 할일 추가…">':('<input class="pjaddin" placeholder="+ 할일 추가…"><input class="pjaddtag" list="projNameList" placeholder="태그(선택, 비우면 '+g.label+'로)">');
+      var emptyMsg=g.key==='inbox'?'주머니가 비었어요 ✓':(monthLabel(m)+'엔 아직 없어요');
       return '<div class="pjsec" data-grp="'+g.key+'"><div class="pjtog" role="button" tabindex="0" aria-expanded="true"><span class="pjname">'+g.label+'</span> <span class="n">'+dn+'/'+items.length+'</span>'
         +'<button type="button" class="groupchat-btn" data-act="pjchat" data-grp="'+g.key+'" data-label="'+esc(g.label)+'" title="'+esc(g.label)+' 브리핑 듣기">'+g.emoji+'</button>'
-        +(tags.length?('<select class="pjcat hgtagsel" data-grp="'+g.key+'" title="태그로 필터링">'+tagOpts+'</select>'):'')
-        +catCtl+'<span class="chev">▾</span></div><div class="pjbody"><table class="tbl"><thead><tr><th></th><th>할일</th><th>진행사항</th><th>회고</th><th>마감</th><th class="num">예상</th><th>중요</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7" class="empty">'+emptyMsg+'</td></tr>')+'</tbody></table><div class="pjadd">'+addHtml+'<button class="btn-s" data-act="proj-add">추가</button></div></div></div>';
+        +'<span class="chev">▾</span></div><div class="pjbody"><table class="tbl"><thead><tr><th></th><th>할일</th><th>진행사항</th><th>회고</th><th class="num">예상</th><th>중요</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6" class="empty">'+emptyMsg+'</td></tr>')+'</tbody></table><div class="pjadd"><input class="pjaddin" placeholder="+ 할일 추가…"><input class="pjadddue" type="date" title="마감일 — 꼭 넣어야 담겨요"><button class="btn-s" data-act="proj-add">추가</button></div></div></div>';
     }).join('');
   }
   // ===== v2: 진행 기록 — 덮어쓰지 않고 날짜별로 쌓임 =====
@@ -1690,11 +1689,11 @@
     return '<span class="prg" data-act="prg-open" title="진행 기록 펼치기"><span class="pdate">'+esc(mdOf(list[0].date))+'</span>'+esc(list[0].text)
       +(list.length>1?'<span class="pmore">+'+(list.length-1)+'</span>':'')+'<span class="pmore">'+(prgOpen[t.id]?'▴':'▾')+'</span></span>';
   }
-  function prgRowHtml(t){
+  function prgRowHtml(t,cols){
     if(!hasProgress||!prgOpen[t.id])return '';
     var items=prgOf(t.id).map(function(p){
       return '<div class="ph" data-prg="'+p.id+'"><time>'+esc(mdOf(p.date))+'</time><span class="pt">'+esc(p.text)+'</span><span class="px" data-act="prg-del" title="지우기">✕</span></div>';}).join('');
-    return '<tr class="prgrow" data-id="'+t.id+'"><td colspan="7"><div class="prghist">'+items
+    return '<tr class="prgrow" data-id="'+t.id+'"><td colspan="'+cols+'"><div class="prghist">'+items
       +'<input class="prgin" placeholder="+ 진행 기록 — 쓰면 그날 저널에도 같이 남아요" aria-label="진행 기록 추가"></div></td></tr>';
   }
   // ===== v2: 저널 =====
@@ -2695,7 +2694,7 @@
     // 찾은 할일이 다른 달에 있으면 그 달로 옮겨서 보여줌(안 그러면 홈 표에 안 뜸)
     if(hasMonth&&!t.archived)state.month=tMonth(t);
     renderAll();switchTab(target);
-    if(target==='home'&&t.project){var grp=homeBucketOf(t);hgTag[grp]=t.project;renderProjects();var sec=document.querySelector('.pjsec[data-grp="'+grp+'"]');if(sec)sec.scrollIntoView({block:'center'});}
+    if(target==='home'&&t.project){var grp=homeBucketOf(t);var sec=document.querySelector('.pjsec[data-grp="'+grp+'"]');if(sec)sec.scrollIntoView({block:'center'});}
     if(viaSub){var cont=document.getElementById('home');
       setTimeout(function(){var sr=cont.querySelector('.subrow[data-id="'+id+'"]');if(!sr){renderAll();sr=cont.querySelector('.subrow[data-id="'+id+'"]');}if(!sr)return;
         var hit=null;sr.querySelectorAll('.subitem').forEach(function(el){if(!hit&&norm(el.textContent).indexOf(qn)>=0)hit=el;});
@@ -2703,7 +2702,6 @@
         if(hit){hit.classList.add('flash');setTimeout(function(){hit.classList.remove('flash');},1700);}},60);}});
   document.getElementById('goPocket').addEventListener('click',function(){
     switchTab('home');
-    hgTag.inbox='';renderProjects();
     var b=document.querySelector('.pjsec[data-grp="inbox"]');if(b)b.scrollIntoView({block:'start',behavior:'smooth'});});
   document.getElementById('goDrawer').addEventListener('click',function(){openGenModal('modalLinks');});
   document.getElementById('goMemoTab').addEventListener('click',function(){switchTab('memo');});
@@ -2717,24 +2715,44 @@
     this.nextElementSibling.classList.toggle('collapsed',open);});
   document.getElementById('hours').addEventListener('input',function(){state.hours=+this.value||0;savePrefs();renderToday();});
 
-  function capture(inp,toToday){var v=inp.value.trim();if(!v)return;var t={id:uid(),title:v,ws:state.ws,project:'',due:'',today:!!toToday,done:false,imp:1,est:0,repeat:'none',repDay:'',bucket:toToday?'active':'inbox',lastDone:'',memoId:null,sort:0,subs:[],doneAt:'',archived:false,month:state.month||thisMonth(),review:''};state.todos.unshift(t);putTodo(t);inp.value='';if(toToday){renderAll();showToast('오늘의 집중에 담았어요');}else{renderInbox();showToast('주머니에 담았어요');}}
+  // 2026-12-01: "주머니에 넣건 각 프로젝트에 바로넣건 마감일 필수로" 요청 — 캡처 바도 똑같이
+  // #capDue가 비어있으면 담기 자체를 막음(오늘 버튼으로 오늘의 집중에 바로 넣을 때도 동일).
+  function capture(inp,toToday){
+    var v=inp.value.trim();if(!v)return;
+    var dueEl=document.getElementById('capDue'),due=(dueEl&&dueEl.value)||'';
+    if(!due){showToast('마감일을 먼저 입력해주세요');return;}
+    var t={id:uid(),title:v,ws:state.ws,project:'',due:due,today:!!toToday,done:false,imp:1,est:0,repeat:'none',repDay:'',bucket:toToday?'active':'inbox',lastDone:'',memoId:null,sort:0,subs:[],doneAt:'',archived:false,month:state.month||thisMonth(),review:''};
+    state.todos.unshift(t);putTodo(t);inp.value='';if(dueEl)dueEl.value='';
+    if(toToday){renderAll();showToast('오늘의 집중에 담았어요');}else{renderInbox();showToast('주머니에 담았어요');}
+  }
   document.getElementById('capBtn').addEventListener('click',function(){capture(document.getElementById('capIn'));});
   document.getElementById('capToday').addEventListener('click',function(){capture(document.getElementById('capIn'),true);});
-  document.getElementById('capIn').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)capture(this,e.shiftKey);});
-  function addProjectTodo(proj,title,quiet){title=(title||'').trim();if(!title)return null;proj=(proj||'').trim();var t={id:uid(),title:title,ws:state.ws,project:proj,due:'',today:false,done:false,imp:1,est:0,repeat:'none',repDay:'',bucket:'active',lastDone:'',memoId:null,sort:0,subs:[],doneAt:'',archived:false,month:state.month||thisMonth(),review:''};state.todos.unshift(t);putTodo(t);renderProjects();renderMonthNav();if(!quiet)showToast((proj?proj:'주머니')+'에 담았어요');return t;}
-  // 주머니/일/일상 그룹 안의 "+ 할일 추가" — work/daily는 태그를 안 주면 그 그룹의 기본 성격으로 새 태그를 만들어줌
-  function addToGroup(grp,title,tag){
-    tag=(tag||'').trim();
-    var proj=grp==='inbox'?'':tag;
-    if(grp!=='inbox'&&!proj)proj=(grp==='daily'?'일상':'일반');
-    var t=addProjectTodo(proj,title,true);if(!t)return;
+  document.getElementById('capIn').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)capture(document.getElementById('capIn'),e.shiftKey);});
+  // 마감일 입력칸에서도 바로 Enter로 담을 수 있게(제목 입력창까지 안 돌아가도 되게)
+  document.getElementById('capDue').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)capture(document.getElementById('capIn'),e.shiftKey);});
+  // 2026-12-01: addProjectTodo에도 due를 받게 함(기본 '' — 안건 "담기" 등 due가 필요 없는
+  // 다른 호출부는 그대로 안 넘겨도 무방). "주머니/프로젝트 바로 추가 둘 다 마감일 필수"는
+  // 이 함수를 부르는 쪽(addToGroup)에서 걸러내므로 여기 자체엔 검증을 안 둠.
+  function addProjectTodo(proj,title,quiet,due){title=(title||'').trim();if(!title)return null;proj=(proj||'').trim();var t={id:uid(),title:title,ws:state.ws,project:proj,due:due||'',today:false,done:false,imp:1,est:0,repeat:'none',repDay:'',bucket:'active',lastDone:'',memoId:null,sort:0,subs:[],doneAt:'',archived:false,month:state.month||thisMonth(),review:''};state.todos.unshift(t);putTodo(t);renderProjects();renderMonthNav();if(!quiet)showToast((proj?proj:'주머니')+'에 담았어요');return t;}
+  // 주머니/일/일상 그룹 안의 "+ 할일 추가" — work/daily는 그 그룹의 기본 프로젝트명(일반/일상)으로 들어감.
+  // 2026-12-01: "마감일 필수로" 요청 — 3번째 인자가 태그(이미 죽은 지 오래) 대신 due가 됨,
+  // 비어있으면 담기 자체를 막고(null 반환) 입력값을 안 지움(제목을 다시 안 치게).
+  function addToGroup(grp,title,due){
+    due=(due||'').trim();
+    if(!due){showToast('마감일을 먼저 입력해주세요');return null;}
+    var proj=grp==='inbox'?'':(grp==='daily'?'일상':'일반');
+    var t=addProjectTodo(proj,title,true,due);if(!t)return null;
     if(grp!=='inbox'&&!(state.settings.projCategory&&state.settings.projCategory[proj]))setProjCategory(proj,grp==='daily'?'일상':'업무');
     renderProjects();showToast((proj?proj:'주머니')+'에 담았어요');
+    return t;
   }
   document.getElementById('projAll').addEventListener('keydown',function(e){
     if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
-    var inp=e.target.closest('.pjaddin');
-    if(inp){var sec=inp.closest('.pjsec'),tagInp=sec&&sec.querySelector('.pjaddtag');addToGroup(sec&&sec.dataset.grp,inp.value,tagInp&&tagInp.value);inp.value='';if(tagInp)tagInp.value='';return;}
+    var inp=e.target.closest('.pjaddin,.pjadddue');
+    if(inp){var sec=inp.closest('.pjsec'),titleInp=sec&&sec.querySelector('.pjaddin'),dueInp=sec&&sec.querySelector('.pjadddue');
+      var added=addToGroup(sec&&sec.dataset.grp,titleInp&&titleInp.value,dueInp&&dueInp.value);
+      if(added){if(titleInp)titleInp.value='';if(dueInp)dueInp.value='';}
+      return;}
     // 진행 기록 한 줄 추가 — 오늘 날짜가 붙어서 쌓이고, 그날 저널에도 같이 뜸
     var pin=e.target.closest('.prgin');
     if(pin){
@@ -2866,12 +2884,6 @@
     box.querySelector('.ceInterval').classList.toggle('hidden',k!=='interval');
     box.querySelector('.ceWeekday').classList.toggle('hidden',k!=='weekday');
     box.querySelector('.ceMonthday').classList.toggle('hidden',k!=='monthday');
-  });
-  // 프로젝트(태그) 성격(일상/업무/개인작업) 지정 — 홈 하단 3분류(주머니/일/일상)의 실제 기준이자, 저널 묶음 기준
-  document.addEventListener('change',function(e){
-    var pc=e.target.closest('.pjcat');if(!pc||!pc.dataset.proj)return;
-    setProjCategory(pc.dataset.proj,pc.value);
-    renderJournal();renderProjects();
   });
   function addCalRoutine(){
     var ti=document.getElementById('crTitle'),title=ti.value.trim();
@@ -3039,7 +3051,8 @@
     else if(act==='archive'&&t){t.archived=true;putTodo(t);renderAll();showToast('완료함으로 옮겼어요',function(){t.archived=false;putTodo(t);renderAll();});}
     else if(act==='unarchive'&&t){t.archived=false;t.done=false;t.doneAt='';t.bucket=t.project?'active':'inbox';putTodo(t);renderAll();showToast('되돌렸어요 · 체크 해제된 상태로 돌아가요');}
     else if(act==='archive-all'){var dn=wsTodos().filter(function(x){return x.done;});if(!dn.length)return;dn.forEach(function(x){x.archived=true;putTodo(x);});renderAll();showToast(dn.length+'개 완료함으로 정리했어요');}
-    else if(act==='proj-add'){var addSec=el.closest('.pjsec'),addInp=addSec&&addSec.querySelector('.pjaddin'),addTagInp=addSec&&addSec.querySelector('.pjaddtag');if(addInp){addToGroup(addSec.dataset.grp,addInp.value,addTagInp&&addTagInp.value);addInp.value='';if(addTagInp)addTagInp.value='';}}
+    else if(act==='proj-add'){var addSec=el.closest('.pjsec'),addInp=addSec&&addSec.querySelector('.pjaddin'),addDueInp=addSec&&addSec.querySelector('.pjadddue');
+      if(addInp){var added2=addToGroup(addSec.dataset.grp,addInp.value,addDueInp&&addDueInp.value);if(added2){addInp.value='';if(addDueInp)addDueInp.value='';}}}
     else if(act==='rt-tog'||act==='rt-del'){
       var rtEl=el.closest('[data-rt]'),rt=rtEl&&state.routines.filter(function(x){return x.id===rtEl.dataset.rt;})[0];
       if(!rt)return;
@@ -3143,15 +3156,6 @@
     else if(act==='subck'&&t){var si=+el.dataset.i;if(t.subs&&t.subs[si]){t.subs[si].d=!t.subs[si].d;t.subs[si].doneAt=t.subs[si].d?new Date().toISOString():'';putTodo(t);renderToday();renderProjects();renderDue();}}
     else if(act==='subdel'&&t){var sj=+el.dataset.i;if(t.subs&&t.subs[sj]){t.subs.splice(sj,1);putTodo(t);renderToday();renderProjects();renderDue();}}
     else if(act==='nest'&&t){startNest(t.id);}
-    else if(act==='proj-rename'){e.stopPropagation();var oldn=el.dataset.proj,nn=(prompt('태그 이름 변경',oldn)||'').trim();if(!nn||nn===oldn)return;
-      state.todos.filter(function(x){return x.ws===state.ws&&x.project===oldn;}).forEach(function(x){x.project=nn;putTodo(x);});
-      if(state.settings.projOrder&&state.settings.projOrder[state.ws]){state.settings.projOrder[state.ws]=state.settings.projOrder[state.ws].map(function(n){return n===oldn?nn:n;});putSettings();}
-      if(state.settings.projCategory&&state.settings.projCategory[oldn]!==undefined)setProjCategory(nn,state.settings.projCategory[oldn]);
-      state.memos.filter(function(x){return x.linkproject===oldn;}).forEach(function(x){x.linkproject=nn;x.link=nn;putMemo(x);});
-      Object.keys(hgTag).forEach(function(k){if(hgTag[k]===oldn)hgTag[k]=nn;});
-      renderAll();showToast('태그 이름을 바꿨어요');return;}
-    else if(act==='proj-del'){e.stopPropagation();delProject(el.dataset.proj);return;}
-    else if(act==='pj-memo'){e.stopPropagation();var pjm2=state.memos.filter(function(x){return x.linkproject===el.dataset.proj;})[0];if(pjm2){state.curMemo=pjm2.id;switchTab('memo');renderMemos();}return;}
     else if(act==='del'&&t){removeTodo(t,'삭제했어요');}
     else if(act==='toggle-today'&&t){t.today=!t.today;if(t.today)t.bucket='active';putTodo(t);renderAll();showToast(t.today?'오늘의 집중에 넣었어요':'오늘에서 뺐어요');}
     else if(act==='subdue'&&t){var di=+el.dataset.i;if(t.subs&&t.subs[di]){var cur=t.subs[di].due?mmdd(t.subs[di].due):'';var v=prompt('하위 항목 날짜 (예: 8/5, 비우면 없음)',cur);if(v!==null){t.subs[di].due=parseDue(v);putTodo(t);renderToday();renderProjects();renderDue();}}return;}
@@ -3179,17 +3183,11 @@
     else if(act==='art-untag-artist'){var ua=artistById(state.artSel.id);if(!ua)return;ua.tags=(ua.tags||[]).filter(function(x){return x!==el.dataset.t;});putArtist(ua);renderArt();}
     else if(act==='art-untag-work'){var uw=workById(state.artSel.id);if(!uw)return;uw.tags=(uw.tags||[]).filter(function(x){return x!==el.dataset.t;});putWork(uw);renderArtMain();renderArtSidebar();}
   });
-  // 태그(프로젝트) 입력칸 — 포커스가 빠질 때 저장(비우면 주머니로)
-  document.addEventListener('blur',function(e){
-    var el=e.target&&e.target.closest?e.target.closest('[data-act="row-tag"]'):null;if(!el)return;
-    var t=tById(rowId(el));if(!t)return;
-    var v=el.textContent.trim();if(v===(t.project||''))return;
-    t.project=v;if(v)t.bucket='active';putTodo(t);renderProjects();
-  },true);
-  // 그룹(주머니/일/일상)별 태그 필터
+  // 주머니 행의 "대분류" 드롭다운 — 고르면 그 대분류(일/일상)로 바로 옮겨감(moveToGroup)
   document.addEventListener('change',function(e){
-    var sel=e.target.closest('.hgtagsel');if(!sel)return;
-    hgTag[sel.dataset.grp]=sel.value;renderProjects();
+    var sel=e.target.closest('.pocketcat');if(!sel||!sel.value)return;
+    var t=tById(rowId(sel));if(!t)return;
+    moveToGroup(t,sel.value);
   });
   var projAll=document.getElementById('projAll');
   projAll.addEventListener('click',function(e){if(e.target.closest('[data-act]'))return;var tog=e.target.closest('.pjtog');if(!tog)return;var open=tog.getAttribute('aria-expanded')==='true';tog.setAttribute('aria-expanded',!open);tog.nextElementSibling.classList.toggle('collapsed',open);});
@@ -3203,7 +3201,6 @@
   document.addEventListener('drop',function(e){if(subDragTodo==null)return;var it=e.target.closest('.subitem'),sr=it&&it.closest('.subrow');if(it&&sr&&sr.dataset.id===subDragTodo){e.preventDefault();var toI=Array.prototype.indexOf.call(sr.querySelectorAll('.subitem'),it);reorderSub(subDragTodo,subDragI,toI);}subDragTodo=null;subDragI=-1;});
   document.addEventListener('dragend',function(){document.querySelectorAll('.subitem.subdragging').forEach(function(x){x.classList.remove('subdragging');});subDragTodo=null;subDragI=-1;});
   function reorderSub(todoId,from,to){var t=tById(todoId);if(!t||!t.subs||from<0||from===to)return;var arr=t.subs;var it=arr.splice(from,1)[0];var at=(to>from)?to-1:to;if(at<0)at=0;if(at>arr.length)at=arr.length;arr.splice(at,0,it);putTodo(t);renderToday();renderProjects();}
-  function delProject(name){if(!name)return;var items=wsTodos().filter(function(t){return t.project===name;});if(!confirm('프로젝트 "'+name+'" 삭제할까요?\n안의 할일 '+items.length+'개는 주머니로 보내요 (삭제 아님).'))return;items.forEach(function(t){t.project='';t.bucket='inbox';t.today=false;putTodo(t);});if(state.settings.projOrder&&state.settings.projOrder[state.ws]){state.settings.projOrder[state.ws]=state.settings.projOrder[state.ws].filter(function(n){return n!==name;});putSettings();}renderAll();showToast('프로젝트 삭제 · 할일 '+items.length+'개 주머니로');}
   document.addEventListener('blur',function(e){var el=e.target.closest('[data-act="est"]');if(!el)return;var t=tById(rowId(el));if(!t)return;t.est=parseMin(el.textContent);el.textContent=fmtEst(t.est);putTodo(t);renderToday();},true);
   document.addEventListener('dblclick',function(e){var el=e.target.closest('.ttl[data-act="edit"]');if(!el)return;var t=tById(rowId(el));if(!t)return;var v=prompt('할일 수정',t.title);if(v!==null&&v.trim()){t.title=v.trim();if(t.memoId){var m=mById(t.memoId);if(m){m.link=t.title;putMemo(m);}}putTodo(t);renderAll();}});
   // 하위 항목: 추가(Enter) · 수정(더블클릭)
@@ -3215,7 +3212,8 @@
   // 마감 셀 — 2026-09-30엔 숨겨둔 <input type="date"> 하나를 두고 JS로 showPicker()/click()을
   // 대신 호출해주는 방식이었는데, 실기기(폰·PC 둘 다)에서 캘린더가 안 열린다는 제보(2026-10-03)로
   // 교체 — 각 마감 셀에 실제 input을 투명하게 덮어서 진짜 탭이 그 input에 바로 닿게 함
-  // (dueCellHtml, .dueip). 저장은 아래 input.dueip change 델리게이트가 처리.
+  // (dueInlineHtml, .dueip — 2026-12-01에 제목 옆 인라인으로 옮겨가며 이름만 바뀜). 저장은
+  // 아래 input.dueip change 델리게이트가 처리.
   document.addEventListener('change',function(e){
     var el=e.target.closest('input.dueip');if(!el)return;
     var t=tById(el.dataset.id);if(!t)return;
@@ -3659,7 +3657,6 @@
   function openProjectSection(name){
     if(!name||!wsTodos().some(function(t){return t.project===name;})){showToast('그 프로젝트를 찾을 수 없어요(삭제되었거나 이름이 바뀜)');return;}
     var grp=homeBucketOf({project:name});
-    hgTag[grp]=name;renderProjects();
     var sec=document.querySelector('.pjsec[data-grp="'+grp+'"]');
     if(sec)sec.scrollIntoView({block:'start',behavior:'smooth'});
   }
