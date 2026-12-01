@@ -774,7 +774,7 @@
   <div id="nestBar" class="nestbar hidden"></div>
   <div id="searchView" class="hidden"></div>
   <div id="home">
-    <div class="capture"><input id="capIn" placeholder="머릿속에 있는 거, 일단 여기 다 던져…" aria-label="빠른 캡처"><input id="capDue" class="capdue" type="date" aria-label="마감일(필수)" title="마감일 — 꼭 넣어야 담겨요"><button id="capBtn">담기</button><button id="capToday" class="btn-s" title="오늘의 집중으로 바로">오늘</button></div>
+    <div class="capture"><input id="capDue" class="capdue" type="date" aria-label="마감일(필수)" title="마감일 — 꼭 넣어야 담겨요"><input id="capIn" placeholder="머릿속에 있는 거, 일단 여기 다 던져…" aria-label="빠른 캡처"><button id="capBtn">담기</button><button id="capToday" class="btn-s" title="오늘의 집중으로 바로">오늘</button></div>
     <p class="caphint">뭐든 던지면 <a class="goPocket" id="goPocket">주머니(<span id="capCount">0</span>)</a>에 쌓여요 · 나중에 프로젝트로 옮기면 돼요</p>
     <div class="homeseg" id="homeSeg">
       <span class="on" data-hs="main">할일</span>
@@ -1667,6 +1667,10 @@
   function moveToGroup(t,grp){
     var proj=grp==='daily'?'일상':'일반';
     t.project=proj;t.bucket='active';
+    // 주머니에 있던 동안 월이 안 지난달로 굳어있을 수 있어서(캡처 시점 기준) — 지금 보고 있는
+    // 달로 다시 찍어줘야 바로 그 달 표에 보임(안 그러면 지난달에 넣어둔 주머니 항목을
+    // 오늘 "일"/"일상"으로 옮겨도 지난달 표에만 있어서 화면엔 안 보이는 버그가 생김).
+    t.month=state.month||thisMonth();
     if(!(state.settings.projCategory&&state.settings.projCategory[proj]))setProjCategory(proj,grp==='daily'?'일상':'업무');
     putTodo(t);renderProjects();showToast((grp==='daily'?'일상':'일')+'으로 옮겼어요');
   }
@@ -1683,7 +1687,7 @@
       var emptyMsg=g.key==='inbox'?'주머니가 비었어요 ✓':(monthLabel(m)+'엔 아직 없어요');
       return '<div class="pjsec" data-grp="'+g.key+'"><div class="pjtog" role="button" tabindex="0" aria-expanded="true"><span class="pjname">'+g.label+'</span> <span class="n">'+dn+'/'+items.length+'</span>'
         +'<button type="button" class="groupchat-btn" data-act="pjchat" data-grp="'+g.key+'" data-label="'+esc(g.label)+'" title="'+esc(g.label)+' 브리핑 듣기">'+g.emoji+'</button>'
-        +'<span class="chev">▾</span></div><div class="pjbody"><table class="tbl"><thead><tr><th></th><th>할일</th><th>진행사항</th><th>회고</th><th class="num">예상</th><th>중요</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6" class="empty">'+emptyMsg+'</td></tr>')+'</tbody></table><div class="pjadd"><input class="pjaddin" placeholder="+ 할일 추가…"><input class="pjadddue" type="date" title="마감일 — 꼭 넣어야 담겨요"><button class="btn-s" data-act="proj-add">추가</button></div></div></div>';
+        +'<span class="chev">▾</span></div><div class="pjbody"><table class="tbl"><thead><tr><th></th><th>할일</th><th>진행사항</th><th>회고</th><th class="num">예상</th><th>중요</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6" class="empty">'+emptyMsg+'</td></tr>')+'</tbody></table><div class="pjadd"><input class="pjadddue" type="date" value="'+todayISO()+'" title="마감일 — 꼭 넣어야 담겨요"><input class="pjaddin" placeholder="+ 할일 추가…"><button class="btn-s" data-act="proj-add">추가</button></div></div></div>';
     }).join('');
   }
   // ===== v2: 진행 기록 — 덮어쓰지 않고 날짜별로 쌓임 =====
@@ -2729,9 +2733,10 @@
     var dueEl=document.getElementById('capDue'),due=(dueEl&&dueEl.value)||'';
     if(!due){showToast('마감일을 먼저 입력해주세요');return;}
     var t={id:uid(),title:v,ws:state.ws,project:'',due:due,today:!!toToday,done:false,imp:1,est:0,repeat:'none',repDay:'',bucket:toToday?'active':'inbox',lastDone:'',memoId:null,sort:0,subs:[],doneAt:'',archived:false,month:state.month||thisMonth(),review:''};
-    state.todos.unshift(t);putTodo(t);inp.value='';if(dueEl)dueEl.value='';
+    state.todos.unshift(t);putTodo(t);inp.value='';if(dueEl)dueEl.value=todayISO();
     if(toToday){renderAll();showToast('오늘의 집중에 담았어요');}else{renderInbox();showToast('주머니에 담았어요');}
   }
+  document.getElementById('capDue').value=todayISO();
   document.getElementById('capBtn').addEventListener('click',function(){capture(document.getElementById('capIn'));});
   document.getElementById('capToday').addEventListener('click',function(){capture(document.getElementById('capIn'),true);});
   document.getElementById('capIn').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)capture(document.getElementById('capIn'),e.shiftKey);});
@@ -2758,7 +2763,7 @@
     var inp=e.target.closest('.pjaddin,.pjadddue');
     if(inp){var sec=inp.closest('.pjsec'),titleInp=sec&&sec.querySelector('.pjaddin'),dueInp=sec&&sec.querySelector('.pjadddue');
       var added=addToGroup(sec&&sec.dataset.grp,titleInp&&titleInp.value,dueInp&&dueInp.value);
-      if(added){if(titleInp)titleInp.value='';if(dueInp)dueInp.value='';}
+      if(added){if(titleInp)titleInp.value='';if(dueInp)dueInp.value=todayISO();}
       return;}
     // 진행 기록 한 줄 추가 — 오늘 날짜가 붙어서 쌓이고, 그날 저널에도 같이 뜸
     var pin=e.target.closest('.prgin');
@@ -3059,7 +3064,7 @@
     else if(act==='unarchive'&&t){t.archived=false;t.done=false;t.doneAt='';t.bucket=t.project?'active':'inbox';putTodo(t);renderAll();showToast('되돌렸어요 · 체크 해제된 상태로 돌아가요');}
     else if(act==='archive-all'){var dn=wsTodos().filter(function(x){return x.done;});if(!dn.length)return;dn.forEach(function(x){x.archived=true;putTodo(x);});renderAll();showToast(dn.length+'개 완료함으로 정리했어요');}
     else if(act==='proj-add'){var addSec=el.closest('.pjsec'),addInp=addSec&&addSec.querySelector('.pjaddin'),addDueInp=addSec&&addSec.querySelector('.pjadddue');
-      if(addInp){var added2=addToGroup(addSec.dataset.grp,addInp.value,addDueInp&&addDueInp.value);if(added2){addInp.value='';if(addDueInp)addDueInp.value='';}}}
+      if(addInp){var added2=addToGroup(addSec.dataset.grp,addInp.value,addDueInp&&addDueInp.value);if(added2){addInp.value='';if(addDueInp)addDueInp.value=todayISO();}}}
     else if(act==='rt-tog'||act==='rt-del'){
       var rtEl=el.closest('[data-rt]'),rt=rtEl&&state.routines.filter(function(x){return x.id===rtEl.dataset.rt;})[0];
       if(!rt)return;
