@@ -151,7 +151,12 @@
        제목은 항상 자기 줄, 나머지(이월·상시 배지, 하위/반복/메모/삭제 등)는 그 아래
        줄로 깔끔하게 줄바꿈되게 함 */
     td:has(>.ttl){display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;line-height:1.5;padding-top:10px;padding-bottom:10px}
-    td:has(>.ttl) .ttl{flex:1 1 100%;font-size:14.5px}
+    td:has(>.ttl) .ttl{flex:1 1 auto;min-width:0;font-size:14.5px}
+    /* 마감(.due)은 제목과 같은 줄에 붙어있어야 해서(2026-12-01) 줄어들지 않게 고정하고,
+       그 다음에 오는 배지/아이콘(상시·대분류·리마인더·메모연결 등, 종류가 행마다 달라서
+       어떤 게 먼저 올지 모름)을 전부 다음 줄로 밀어서 예전처럼(제목만 자기 줄) 정리함 */
+    td:has(>.ttl) .due{flex:0 0 auto}
+    td:has(>.ttl) .due+*{flex:1 1 100%}
     /* "오늘 4시간 · 예상 ..." 줄이 한 줄에 안 맞으면 글자가 칸마다 쪼개져 보였음 —
        줄바꿈 허용해서 그냥 두 줄로 자연스럽게 내려가게 */
     .bhead{flex-wrap:wrap;row-gap:6px}
@@ -433,7 +438,7 @@
      (예전엔 44px 권장치까지 키운 전례가 있었음) 제목 옆에 바로 보이게 하는 "깔끔하게" 요청이
      그 트레이드오프보다 우선이라는 명시적 지시로 판단. position:relative는 .dueip(아래)가
      그 자리에 겹쳐 앉기 위한 기준점으로 여전히 필요. */
-  .due{position:relative;display:inline-block;vertical-align:middle;margin-left:7px;padding:1px 5px;font-family:var(--mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
+  .due{position:relative;display:inline-block;vertical-align:middle;margin-left:7px;padding:1px 5px;font-family:var(--mono);font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
   .due.over{color:var(--text);font-weight:700}
   /* 마감 셀 — 실제 <input type="date">를 셀 전체에 투명하게 겹쳐서 "진짜 탭"이 그 input에
      바로 떨어지게 함(2026-10-03, "마감설정이 안 되고 있다" 제보 — 숨겨둔 input에 JS로
@@ -1024,6 +1029,7 @@
   var hasMemoPin=false;  // memos.pinned 컬럼이 있으면 true (홈 보드 고정, SQL 마이그레이션 후)
   var hasMemoLinkMemo=false; // memos.linkmemo 컬럼이 있으면 true (메모↔메모 연결, 2026-09-28)
   var hasMemoLinkProject=false; // memos.linkproject 컬럼이 있으면 true (메모↔프로젝트 연결, 2026-10-03)
+  var hasMemoMentions=false; // memos.mentions 컬럼이 있으면 true (본문 안 @멘션 전부가 각자 클릭 가능한 링크, 2026-12-01)
   var hasAgendaMemoLink=false; // agenda.memoid 컬럼이 있으면 true (회의 안건 ↔ 메모 연결, 2026-09-28)
   var hasRemind=false; // todos.remind_at 컬럼이 있으면 true (할일별 ⏰ 푸시 알림, 2026-09-29)
   var hasDoneLog=false;  // todos.donelog 컬럼이 있으면 true (고정업무 완료 이력, SQL 마이그레이션 후)
@@ -1095,8 +1101,8 @@
     if(hasRemind){r.remind_at=t.remindAt||null;r.reminded=!!t.reminded;}
     return r;}
   function fromT(r){return {id:r.id,title:r.title||'',ws:r.ws||'일',project:r.project||'',due:r.due||'',today:!!r.today,done:!!r.done,imp:r.imp||1,est:r.est||0,repeat:r.repeat||'none',repDay:r.repday||'',bucket:r.bucket||'inbox',lastDone:r.lastdone||'',memoId:r.memoid||null,sort:r.sort||0,doneAt:r.doneat||'',archived:!!r.archived,subs:normSubs(r.subs),stage:(typeof r.dep==='number'?r.dep:0),endd:r.endd||'',doneLog:Array.isArray(r.donelog)?r.donelog:[],month:r.month||'',review:r.review||'',rolled:!!r.rolled,routineId:r.routine_id||null,remindAt:r.remind_at||null,reminded:!!r.reminded};}
-  function rowM(m){var r={id:m.id,folder:m.folder,title:m.title,body:m.body,link:m.link||''};if(hasMemoUpd)r.updated=m.updated||null;if(hasMemoImg)r.images=m.images||[];if(hasMemoPin)r.pinned=!!m.pinned;if(hasMemoLinkMemo)r.linkmemo=m.linkmemo||null;if(hasMemoLinkProject)r.linkproject=m.linkproject||null;return r;}
-  function fromM(r){return {id:r.id,folder:r.folder||'업무',title:r.title||'',body:r.body||'',link:r.link||'',images:r.images||[],updated:r.updated||'',pinned:!!r.pinned,linkmemo:r.linkmemo||'',linkproject:r.linkproject||''};}
+  function rowM(m){var r={id:m.id,folder:m.folder,title:m.title,body:m.body,link:m.link||''};if(hasMemoUpd)r.updated=m.updated||null;if(hasMemoImg)r.images=m.images||[];if(hasMemoPin)r.pinned=!!m.pinned;if(hasMemoLinkMemo)r.linkmemo=m.linkmemo||null;if(hasMemoLinkProject)r.linkproject=m.linkproject||null;if(hasMemoMentions)r.mentions=m.mentions||[];return r;}
+  function fromM(r){return {id:r.id,folder:r.folder||'업무',title:r.title||'',body:r.body||'',link:r.link||'',images:r.images||[],updated:r.updated||'',pinned:!!r.pinned,linkmemo:r.linkmemo||'',linkproject:r.linkproject||'',mentions:Array.isArray(r.mentions)?r.mentions:[]};}
   function putTodo(t){sb.from('todos').upsert(rowT(t)).then(function(r){if(r.error)console.warn('todo',r.error.message);});}
   function delTodoDB(id){sb.from('todos').delete().eq('id',id).then(function(){});}
   function putAgenda(a){if(!hasAgenda)return;var row={id:a.id,ws:a.ws,text:a.text,done:!!a.done,sort:a.sort||0};if(hasAgendaMemoLink)row.memoid=a.memoId||null;sb.from('agenda').upsert(row).then(function(r){if(r.error)console.warn('agenda',r.error.message);});}
@@ -1414,7 +1420,7 @@
   // ===== DATA LOAD =====
   function loadData(){
     sb.auth.getUser().then(function(u){state.uid=(u.data&&u.data.user)?u.data.user.id:null;});
-    Promise.all([sb.from('todos').select('*'),sb.from('memos').select('*'),sb.from('settings').select('data'),sb.from('todos').select('archived').limit(1),sb.from('todos').select('subs').limit(1),sb.from('todos').select('dep').limit(1),sb.from('memos').select('updated').limit(1),sb.from('todos').select('endd').limit(1),sb.from('art_artists').select('*'),sb.from('art_works').select('*'),sb.from('art_works').select('sketch_url').limit(1),sb.from('memos').select('images').limit(1),sb.from('todos').select('donelog').limit(1),sb.from('todos').select('month').limit(1),sb.from('agenda').select('*'),sb.from('links').select('*'),sb.from('progress').select('*'),sb.from('journal').select('*'),sb.from('routines').select('*'),sb.from('memos').select('pinned').limit(1),sb.from('journal').select('goal').limit(1),sb.from('push_subscriptions').select('endpoint').limit(1),sb.from('cal_routines').select('*'),sb.from('cal_routines').select('slot').limit(1),sb.from('routines').select('unit').limit(1),sb.from('cal_routines').select('history').limit(1),sb.from('archive').select('*'),sb.from('ledger').select('*'),sb.from('ledger_recurring').select('*'),sb.from('ledger').select('recurring_id').limit(1),sb.from('memos').select('linkmemo').limit(1),sb.from('agenda').select('memoid').limit(1),sb.from('todos').select('remind_at').limit(1),sb.from('routines').select('day').limit(1),sb.from('memos').select('linkproject').limit(1)]).then(function(res){
+    Promise.all([sb.from('todos').select('*'),sb.from('memos').select('*'),sb.from('settings').select('data'),sb.from('todos').select('archived').limit(1),sb.from('todos').select('subs').limit(1),sb.from('todos').select('dep').limit(1),sb.from('memos').select('updated').limit(1),sb.from('todos').select('endd').limit(1),sb.from('art_artists').select('*'),sb.from('art_works').select('*'),sb.from('art_works').select('sketch_url').limit(1),sb.from('memos').select('images').limit(1),sb.from('todos').select('donelog').limit(1),sb.from('todos').select('month').limit(1),sb.from('agenda').select('*'),sb.from('links').select('*'),sb.from('progress').select('*'),sb.from('journal').select('*'),sb.from('routines').select('*'),sb.from('memos').select('pinned').limit(1),sb.from('journal').select('goal').limit(1),sb.from('push_subscriptions').select('endpoint').limit(1),sb.from('cal_routines').select('*'),sb.from('cal_routines').select('slot').limit(1),sb.from('routines').select('unit').limit(1),sb.from('cal_routines').select('history').limit(1),sb.from('archive').select('*'),sb.from('ledger').select('*'),sb.from('ledger_recurring').select('*'),sb.from('ledger').select('recurring_id').limit(1),sb.from('memos').select('linkmemo').limit(1),sb.from('agenda').select('memoid').limit(1),sb.from('todos').select('remind_at').limit(1),sb.from('routines').select('day').limit(1),sb.from('memos').select('linkproject').limit(1),sb.from('memos').select('mentions').limit(1)]).then(function(res){
       var a=res[0],b=res[1],s=res[2];
       hasArchive=!(res[3]&&res[3].error);  // archived 컬럼이 있으면 완료함 기능 저장 켜짐
       hasSubs=!(res[4]&&res[4].error);     // subs 컬럼이 있으면 하위 항목 저장 켜짐
@@ -1447,6 +1453,7 @@
       hasRoutineDay=!(res[33]&&res[33].error); // routines.day 컬럼 있으면 매월/격월 상시업무 날짜 지정 켜짐(2026-09-30)
       hasRemind=!(res[32]&&res[32].error); // todos.remind_at 컬럼 있으면 할일별 ⏰ 푸시 알림 켜짐(2026-09-29)
       hasMemoLinkProject=!(res[34]&&res[34].error); // memos.linkproject 컬럼 있으면 메모↔프로젝트 연결 켜짐(2026-10-03)
+      hasMemoMentions=!(res[35]&&res[35].error); // memos.mentions 컬럼 있으면 본문 @멘션 전부가 각자 클릭 가능한 링크로 켜짐(2026-12-01)
       if(a.error){showToast('불러오기 오류: '+a.error.message);return;}
       state.todos=(a.data||[]).map(fromT);
       state.memos=(b.data&&!b.error)?b.data.map(fromM):[];
@@ -3550,6 +3557,31 @@
         return;}
     }
   });
+  // 2026-12-01: "@멘션한 그 글자 자체가 링크가 되게" — 예전엔 @멘션해도 본문엔 평범한 텍스트로만
+  // 남고, 화면 위쪽 단 하나의 mlinkbar(연결 요약)만 클릭 가능했음(멘션을 여러 번 해도 마지막 것만
+  // 추적됨 — "링크는 하나만 되고"라는 제보). 그래서 멘션할 때마다 m.mentions(배열, 누적)에
+  // {label,kind,id}를 쌓아두고, 본문 클릭 시 그 줄 안에서 "@"+label 텍스트가 실제로 있는지
+  // 찾아서(URL 탭 열기와 완전히 같은 패턴 — 순수 textarea라 부분적으로 색/밑줄을 입힐 수 없어서
+  // 겉보기엔 평범한 텍스트지만 탭하면 이동함) 맞으면 그 항목으로 이동시킴. mlinkbar(단일 연결 표시)는
+  // 그대로 유지 — 이건 순수 추가 기능이라 기존 동작을 안 건드림.
+  function addMention(m,label,kind,id){
+    if(!hasMemoMentions)return;
+    m.mentions=Array.isArray(m.mentions)?m.mentions:[];
+    if(!m.mentions.some(function(x){return x.label===label&&x.kind===kind&&x.id===id;}))
+      m.mentions.push({label:label,kind:kind,id:id});
+  }
+  function navigateMention(men){
+    if(men.kind==='project'){switchTab('home');openProjectSection(men.id);showToast('연결된 프로젝트로 이동');return;}
+    if(men.kind==='memo'){
+      var target=mById(men.id);
+      if(target){state.curMemo=target.id;renderMemos();window.scrollTo(0,0);showToast('연결된 메모로 이동');}
+      else showToast('연결된 메모를 찾을 수 없어요(삭제됨)');
+      return;
+    }
+    var t=tById(men.id);
+    if(t){if(t.ws!==state.ws){state.ws=t.ws;savePrefs();renderAll();}switchTab('home');showToast('연결된 할일로 이동');}
+    else showToast('연결된 할일을 찾을 수 없어요(삭제됨)');
+  }
   var MEMO_URL_RE=/(https?:\/\/[^\s]+|www\.[^\s]+\.[^\s]+)/g; // 체크박스 탭/링크 탭 둘 다 이 핸들러에서 처리
   // 체크박스(☐/☑) 글리프 탭 → 완료 토글, 링크 탭 → 새 탭으로 열기
   mbodyTreeEl.addEventListener('click',function(e){
@@ -3583,6 +3615,16 @@
         var href=mm2[0];if(!/^https?:\/\//i.test(href))href='https://'+href;
         window.open(href,'_blank');
         return;
+      }
+    }
+    if(hasMemoMentions){
+      var curM=mById(state.curMemo),mentions=(curM&&curM.mentions)||[];
+      for(var mi=0;mi<mentions.length;mi++){
+        var men=mentions[mi],needle='@'+men.label,searchFrom=0,idx;
+        while((idx=line.indexOf(needle,searchFrom))!==-1){
+          if(offsetInLine>=idx&&offsetInLine<=idx+needle.length){navigateMention(men);return;}
+          searchFrom=idx+1;
+        }
       }
     }
   });
@@ -3621,6 +3663,7 @@
       ta.value=newVal0;autoGrow(ta);
       var caret0=start0+ins0.length;
       m.link=label;m.linkmemo=target.id;m.linkproject='';syncBodyFromTree();
+      addMention(m,label,'memo',target.id);
       putMemo(m);
       this.classList.add('hidden');_mentionStart=-1;renderMemos();
       ta.focus();ta.setSelectionRange(caret0,caret0);
@@ -3634,6 +3677,7 @@
       ta.value=newValP;autoGrow(ta);
       var caretP=startP+insP.length;
       m.link=plabel;m.linkmemo='';m.linkproject=pname;syncBodyFromTree();
+      addMention(m,plabel,'project',pname);
       putMemo(m);
       this.classList.add('hidden');_mentionStart=-1;renderMemos();renderProjects();
       ta.focus();ta.setSelectionRange(caretP,caretP);
@@ -3648,6 +3692,7 @@
     ta.value=newVal;autoGrow(ta);
     var caret=start+ins.length;
     m.link=label;m.linkmemo='';m.linkproject='';syncBodyFromTree();
+    addMention(m,label,'todo',t.id);
     if(sub)sub.memoId=m.id;else t.memoId=m.id;
     putTodo(t);putMemo(m);
     this.classList.add('hidden');_mentionStart=-1;renderMemos();renderToday();renderProjects();
@@ -3666,7 +3711,7 @@
       if(mm&&mm.linkproject){var pname=mm.linkproject;switchTab('home');openProjectSection(pname);showToast('연결된 프로젝트로 이동');return;}
       if(mm&&mm.linkmemo){var target=mById(mm.linkmemo);if(target){state.curMemo=target.id;renderMemos();window.scrollTo(0,0);showToast('연결된 메모로 이동');}return;}
       var lt=mm&&state.todos.filter(function(t){return t.memoId===mm.id||(t.subs||[]).some(function(s){return s.memoId===mm.id;});})[0];if(lt&&lt.ws!==state.ws){state.ws=lt.ws;savePrefs();renderAll();}switchTab('home');showToast('연결된 할일로 이동');}});
-  document.getElementById('newMemo').addEventListener('click',function(){var f=state.curFolder==='전체'?'업무':state.curFolder;var m={id:'m'+uid(),folder:f,title:'',body:'',link:''};state.memos.unshift(m);putMemo(m);state.curMemo=m.id;renderMemos();memoEl.classList.add('mob-edit');document.getElementById('mtitle').focus();showToast('새 메모 · '+f);});
+  document.getElementById('newMemo').addEventListener('click',function(){var f=state.curFolder==='전체'?'업무':state.curFolder;var m={id:'m'+uid(),folder:f,title:'',body:'',link:'',mentions:[]};state.memos.unshift(m);putMemo(m);state.curMemo=m.id;renderMemos();memoEl.classList.add('mob-edit');document.getElementById('mtitle').focus();showToast('새 메모 · '+f);});
   document.getElementById('mDelBtn').addEventListener('click',function(){var m=mById(state.curMemo);if(m)removeMemo(m);});
 })();
 </script>
