@@ -3788,7 +3788,7 @@
       var target=mById(it.dataset.id);if(!target)return;
       var label=target.title||'제목 없음';
       checkpointMemoUndo(m);memoUndoBurstOpen=false;
-      var pos0=ta.selectionStart,ins0=addUnderlineChars('@'+label)+' ',start0=_mentionStart,newVal0=ta.value.slice(0,start0)+ins0+ta.value.slice(pos0);
+      var pos0=ta.selectionStart,ins0='@'+label+' ',start0=_mentionStart,newVal0=ta.value.slice(0,start0)+ins0+ta.value.slice(pos0);
       ta.value=newVal0;autoGrow(ta);
       var caret0=start0+ins0.length;
       m.link=label;m.linkmemo=target.id;m.linkproject='';syncBodyFromTree();
@@ -3802,7 +3802,7 @@
     if(it.dataset.kind==='project'){
       var pname=it.dataset.id,plabel=pname;
       checkpointMemoUndo(m);memoUndoBurstOpen=false;
-      var posP=ta.selectionStart,insP=addUnderlineChars('@'+plabel)+' ',startP=_mentionStart,newValP=ta.value.slice(0,startP)+insP+ta.value.slice(posP);
+      var posP=ta.selectionStart,insP='@'+plabel+' ',startP=_mentionStart,newValP=ta.value.slice(0,startP)+insP+ta.value.slice(posP);
       ta.value=newValP;autoGrow(ta);
       var caretP=startP+insP.length;
       m.link=plabel;m.linkmemo='';m.linkproject=pname;syncBodyFromTree();
@@ -3817,7 +3817,7 @@
     var subId=it.dataset.sub,label=t.title,sub=null;
     if(subId){sub=(t.subs||[]).filter(function(s){return s.id===subId;})[0];if(sub)label=t.title+' ↳ '+sub.t;}
     checkpointMemoUndo(m);memoUndoBurstOpen=false;
-    var pos=ta.selectionStart,ins=addUnderlineChars('@'+label)+' ',start=_mentionStart,newVal=ta.value.slice(0,start)+ins+ta.value.slice(pos);
+    var pos=ta.selectionStart,ins='@'+label+' ',start=_mentionStart,newVal=ta.value.slice(0,start)+ins+ta.value.slice(pos);
     ta.value=newVal;autoGrow(ta);
     var caret=start+ins.length;
     m.link=label;m.linkmemo='';m.linkproject='';syncBodyFromTree();
