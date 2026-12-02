@@ -56,6 +56,15 @@
   .capture input.capdue{flex:0 0 128px;font-size:13px}
   .pjadd input.pjadddue{flex:0 0 128px;border-left:1px solid var(--line-2);padding-left:8px;font-size:13px}
   .pjadd{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line-2);padding:8px 2px}
+  /* 2026-12-02: "오늘의 집중"에 줄글로 쭉 써서 한꺼번에 담는 패널 — 한 줄=할일 하나,
+     기존 항목이면 드롭다운으로 찾아 오늘로만 표시하고, 새 줄이면 아래 마감일로 새로 만듦. */
+  .bulkToday{margin:0 2px 10px;padding-bottom:10px;border-bottom:1px solid var(--line-2)}
+  .bulkToday textarea{width:100%;font:inherit;font-size:13.5px;line-height:1.6;color:var(--text);background:var(--sunk);border:1px solid var(--line);outline:none;padding:9px 10px;resize:vertical;min-height:110px}
+  .bulkToday textarea:focus{border-color:var(--accent)}
+  .bulkToday textarea::placeholder{color:var(--faint)}
+  .bulkTodayActions{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .bulkTodayActions .bulkTodayDuewrap{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin-right:auto}
+  .bulkTodayActions input[type="date"]{font:inherit;font-size:12.5px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);outline:none;padding:4px 0}
   .pjadd input{flex:1;font:inherit;font-size:13.5px;color:var(--text);background:transparent;border:0;outline:none;padding:6px 0}
   .pjadd input::placeholder{color:var(--faint)}
   .pjadd button{font:inherit;font-weight:600;font-size:12px;color:#fff;background:var(--accent);border:0;padding:6px 12px;cursor:pointer}
@@ -783,7 +792,16 @@
     <div class="homegrid" id="homeGrid">
       <div class="homemain">
         <section class="blk todayzone">
-          <div class="bhead"><h2>오늘의 집중</h2><div class="r">오늘 <input class="hours" id="hours" type="number" min="0" max="16" value="4">시간 <span class="budget" id="budget"></span> <button class="btn-s hidden" id="archAll" data-act="archive-all"></button></div></div>
+          <div class="bhead"><h2>오늘의 집중</h2><div class="r">오늘 <input class="hours" id="hours" type="number" min="0" max="16" value="4">시간 <span class="budget" id="budget"></span> <button class="btn-s" id="bulkTodayTog" title="한 줄에 할일 하나씩, 줄글로 쭉 써서 한꺼번에 추가">📝 줄글로 추가</button> <button class="btn-s hidden" id="archAll" data-act="archive-all"></button></div></div>
+          <div class="bulkToday hidden" id="bulkTodayPanel">
+            <textarea id="bulkTodayIn" rows="5" placeholder="한 줄에 할일 하나씩 — 이미 있는 할일이면 그 줄에 드롭다운이 떠요(고르면 오늘로), 새 할일이면 아래 마감일로 새로 만들어 오늘에 넣어요"></textarea>
+            <div id="bulkTodayPop" class="mentionpop hidden"></div>
+            <div class="bulkTodayActions">
+              <label class="bulkTodayDuewrap">새 항목 마감<input type="date" id="bulkTodayDue"></label>
+              <button class="btn-s" id="bulkTodayApply">적용</button>
+              <button class="btn-s" id="bulkTodayCancel">닫기</button>
+            </div>
+          </div>
           <table class="tbl" id="todayTable"><thead><tr><th></th><th>할일</th><th>회고</th><th class="num">예상</th><th>중요</th></tr></thead><tbody id="todayBody"></tbody></table>
           <div class="bhead duetog" id="dueTog" style="margin-top:14px" role="button" tabindex="0" aria-expanded="false"><h2>마감 임박 · 밀린 것</h2><span class="chev">▾</span></div>
           <div class="duewrap collapsed"><table class="tbl"><thead><tr><th></th><th>할일</th><th class="num">상태</th><th>중요</th></tr></thead><tbody id="dueBody"></tbody></table></div>
@@ -2758,6 +2776,75 @@
     renderProjects();showToast((proj?proj:'주머니')+'에 담았어요');
     return t;
   }
+  // 2026-12-02: "오늘의 집중에 줄글로 쭉 써서 한꺼번에 담기" — 한 줄에 할일 하나씩,
+  // 기존 항목과 이름이 같으면(norm 기준) 새로 안 만들고 그 할일만 today=true로,
+  // 새 줄이면 아래 공용 마감일(기본 오늘)로 새 할일을 만들어 오늘의 집중에 넣음.
+  // 타이핑 중엔 현재 줄과 겹치는 기존 할일을 멘션 팝업과 같은 스타일로 보여줘서(고르면
+  // 정확한 제목으로 맞춰짐) 적용 시 매칭이 틀어지지 않게 돕는 보조 수단일 뿐, 핵심 처리는
+  // 적용(#bulkTodayApply) 시점의 문자열 매칭(norm 완전일치)으로 이뤄짐.
+  function bulkTodayLineRange(ta){
+    var v=ta.value,pos=ta.selectionStart;
+    var start=v.lastIndexOf('\n',pos-1)+1,end=v.indexOf('\n',pos);if(end<0)end=v.length;
+    return {start:start,end:end,text:v.slice(start,end)};
+  }
+  function bulkTodayCheck(ta){
+    var pop=document.getElementById('bulkTodayPop'),ln=bulkTodayLineRange(ta),q=norm(ln.text);
+    if(!q){pop.classList.add('hidden');return;}
+    var rows=wsTodos().filter(function(t){return !t.done&&!t.today&&norm(t.title).indexOf(q)>=0;}).slice(0,6);
+    if(!rows.length){pop.classList.add('hidden');return;}
+    pop.innerHTML=rows.map(function(t){return '<div class="mentionitem" data-id="'+t.id+'"><span class="mtt">'+esc(t.title)+'</span><span class="mtag">'+esc(t.project||'주머니')+'</span></div>';}).join('');
+    pop.dataset.lineStart=ln.start;pop.dataset.lineEnd=ln.end;
+    pop.classList.remove('hidden');positionMention(ta,pop);
+  }
+  document.getElementById('bulkTodayIn').addEventListener('input',function(){bulkTodayCheck(this);});
+  document.getElementById('bulkTodayIn').addEventListener('keydown',function(e){
+    var pop=document.getElementById('bulkTodayPop');
+    if(e.key==='Escape'&&!pop.classList.contains('hidden')){pop.classList.add('hidden');return;}
+    if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();applyBulkToday();}
+  });
+  document.getElementById('bulkTodayPop').addEventListener('mousedown',function(e){e.preventDefault();});
+  document.getElementById('bulkTodayPop').addEventListener('click',function(e){
+    var it=e.target.closest('.mentionitem[data-id]');if(!it)return;
+    var t=tById(it.dataset.id);if(!t)return;
+    var ta=document.getElementById('bulkTodayIn'),start=+this.dataset.lineStart,end=+this.dataset.lineEnd;
+    ta.value=ta.value.slice(0,start)+t.title+ta.value.slice(end);
+    var caret=start+t.title.length;
+    this.classList.add('hidden');
+    ta.focus();ta.setSelectionRange(caret,caret);
+  });
+  function applyBulkToday(){
+    var ta=document.getElementById('bulkTodayIn');
+    var lines=ta.value.split('\n').map(function(s){return s.trim();}).filter(Boolean);
+    if(!lines.length){showToast('먼저 할일을 적어주세요');return;}
+    var due=document.getElementById('bulkTodayDue').value||todayISO();
+    var pool=wsTodos().filter(function(t){return !t.done&&!t.today;});
+    var addedExisting=0,addedNew=0;
+    lines.forEach(function(line){
+      var mi=-1;for(var i=0;i<pool.length;i++){if(norm(pool[i].title)===norm(line)){mi=i;break;}}
+      if(mi>=0){var t=pool[mi];t.today=true;t.bucket='active';putTodo(t);pool.splice(mi,1);addedExisting++;}
+      else{var nt={id:uid(),title:line,ws:state.ws,project:'',due:due,today:true,done:false,imp:1,est:0,repeat:'none',repDay:'',bucket:'active',lastDone:'',memoId:null,sort:0,subs:[],doneAt:'',archived:false,month:state.month||thisMonth(),review:''};
+        state.todos.unshift(nt);putTodo(nt);addedNew++;}
+    });
+    ta.value='';document.getElementById('bulkTodayPop').classList.add('hidden');
+    document.getElementById('bulkTodayPanel').classList.add('hidden');
+    renderAll();
+    var parts=[];if(addedExisting)parts.push('기존 '+addedExisting+'개');if(addedNew)parts.push('새 '+addedNew+'개');
+    showToast('오늘의 집중에 '+parts.join(' · ')+' 추가했어요');
+  }
+  document.getElementById('bulkTodayApply').addEventListener('click',applyBulkToday);
+  document.getElementById('bulkTodayCancel').addEventListener('click',function(){
+    document.getElementById('bulkTodayPanel').classList.add('hidden');
+    document.getElementById('bulkTodayPop').classList.add('hidden');
+  });
+  document.getElementById('bulkTodayDue').value=todayISO();
+  document.getElementById('bulkTodayTog').addEventListener('click',function(){
+    var panel=document.getElementById('bulkTodayPanel');
+    panel.classList.toggle('hidden');
+    if(!panel.classList.contains('hidden')){
+      if(!document.getElementById('bulkTodayDue').value)document.getElementById('bulkTodayDue').value=todayISO();
+      document.getElementById('bulkTodayIn').focus();
+    }else{document.getElementById('bulkTodayPop').classList.add('hidden');}
+  });
   document.getElementById('projAll').addEventListener('keydown',function(e){
     if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
     var inp=e.target.closest('.pjaddin,.pjadddue');
