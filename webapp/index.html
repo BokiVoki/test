@@ -3456,6 +3456,15 @@
     return out;
   }
   function removeUnderlineChars(s){return s.split(UNDERLINE_CH).join('');}
+  // 밑줄 결합문자가 섞여있어도 원문 기준 위치를 찾을 수 있게 — 밑줄 뺀 문자열과
+  // "뺀 문자열의 각 글자가 원문에서 몇 번째 자리였는지" 매핑을 같이 반환(2026-12-02,
+  // @멘션 자동 밑줄 클릭판정용). map[i]=원문에서의 위치, map[뺀문자열.length]=원문 끝 위치(sentinel).
+  function stripWithMap(s){
+    var out='',map=[];
+    for(var i=0;i<s.length;i++){if(s[i]===UNDERLINE_CH)continue;out+=s[i];map.push(i);}
+    map.push(s.length);
+    return {text:out,map:map};
+  }
   function toggleUnderlineSel(ta){
     var ts=ta.selectionStart,te=ta.selectionEnd;
     if(ts===te){showToast('밑줄 칠 글자를 먼저 선택하세요');return;}
@@ -3624,11 +3633,15 @@
     }
     if(hasMemoMentions){
       var curM=mById(state.curMemo),mentions=(curM&&curM.mentions)||[];
+      // 2026-12-02: 멘션 텍스트에 자동으로 밑줄(결합문자)을 붙이게 되면서, 클릭판정은 그
+      // 결합문자를 뺀 "보이는 글자" 기준으로 찾고 원문 좌표로 다시 매핑해야 함(stripWithMap).
+      var swLine=stripWithMap(line);
       for(var mi=0;mi<mentions.length;mi++){
-        var men=mentions[mi],needle='@'+men.label,searchFrom=0,idx;
-        while((idx=line.indexOf(needle,searchFrom))!==-1){
-          if(offsetInLine>=idx&&offsetInLine<=idx+needle.length){navigateMention(men);return;}
-          searchFrom=idx+1;
+        var men=mentions[mi],needle='@'+men.label,searchFrom=0,sidx;
+        while((sidx=swLine.text.indexOf(needle,searchFrom))!==-1){
+          var rawStart=swLine.map[sidx],rawEnd=swLine.map[sidx+needle.length];
+          if(offsetInLine>=rawStart&&offsetInLine<=rawEnd){navigateMention(men);return;}
+          searchFrom=sidx+1;
         }
       }
     }
@@ -3664,7 +3677,7 @@
       var target=mById(it.dataset.id);if(!target)return;
       var label=target.title||'제목 없음';
       checkpointMemoUndo(m);memoUndoBurstOpen=false;
-      var pos0=ta.selectionStart,ins0='@'+label+' ',start0=_mentionStart,newVal0=ta.value.slice(0,start0)+ins0+ta.value.slice(pos0);
+      var pos0=ta.selectionStart,ins0=addUnderlineChars('@'+label)+' ',start0=_mentionStart,newVal0=ta.value.slice(0,start0)+ins0+ta.value.slice(pos0);
       ta.value=newVal0;autoGrow(ta);
       var caret0=start0+ins0.length;
       m.link=label;m.linkmemo=target.id;m.linkproject='';syncBodyFromTree();
@@ -3678,7 +3691,7 @@
     if(it.dataset.kind==='project'){
       var pname=it.dataset.id,plabel=pname;
       checkpointMemoUndo(m);memoUndoBurstOpen=false;
-      var posP=ta.selectionStart,insP='@'+plabel+' ',startP=_mentionStart,newValP=ta.value.slice(0,startP)+insP+ta.value.slice(posP);
+      var posP=ta.selectionStart,insP=addUnderlineChars('@'+plabel)+' ',startP=_mentionStart,newValP=ta.value.slice(0,startP)+insP+ta.value.slice(posP);
       ta.value=newValP;autoGrow(ta);
       var caretP=startP+insP.length;
       m.link=plabel;m.linkmemo='';m.linkproject=pname;syncBodyFromTree();
@@ -3693,7 +3706,7 @@
     var subId=it.dataset.sub,label=t.title,sub=null;
     if(subId){sub=(t.subs||[]).filter(function(s){return s.id===subId;})[0];if(sub)label=t.title+' ↳ '+sub.t;}
     checkpointMemoUndo(m);memoUndoBurstOpen=false;
-    var pos=ta.selectionStart,ins='@'+label+' ',start=_mentionStart,newVal=ta.value.slice(0,start)+ins+ta.value.slice(pos);
+    var pos=ta.selectionStart,ins=addUnderlineChars('@'+label)+' ',start=_mentionStart,newVal=ta.value.slice(0,start)+ins+ta.value.slice(pos);
     ta.value=newVal;autoGrow(ta);
     var caret=start+ins.length;
     m.link=label;m.linkmemo='';m.linkproject='';syncBodyFromTree();
