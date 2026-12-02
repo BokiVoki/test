@@ -2780,8 +2780,11 @@
   // 기존 항목과 이름이 같으면(norm 기준) 새로 안 만들고 그 할일만 today=true로,
   // 새 줄이면 아래 공용 마감일(기본 오늘)로 새 할일을 만들어 오늘의 집중에 넣음.
   // 타이핑 중엔 현재 줄과 겹치는 기존 할일을 멘션 팝업과 같은 스타일로 보여줘서(고르면
-  // 정확한 제목으로 맞춰짐) 적용 시 매칭이 틀어지지 않게 돕는 보조 수단일 뿐, 핵심 처리는
-  // 적용(#bulkTodayApply) 시점의 문자열 매칭(norm 완전일치)으로 이뤄짐.
+  // 정확한 제목으로 맞춰짐) 매칭이 틀어지지 않게 돕는 보조 수단.
+  // "엔터치면 적용"(2026-12-02 추가): 줄을 쓰고 그냥 Enter만 치면 그 줄이 즉시 처리되고
+  // (매칭되면 오늘로, 아니면 새로 만들어서) 지워짐 — 엑셀처럼 한 줄씩 쭉쭉 쳐 내려가는
+  // 흐름, "적용" 버튼을 매번 누를 필요 없음. 드롭다운이 떠있는 채로 Enter를 치면 맨 위
+  // 후보를 그대로 골라서 처리. Shift+Enter는 그냥 줄바꿈(붙여넣기 등에 대비).
   function bulkTodayLineRange(ta){
     var v=ta.value,pos=ta.selectionStart;
     var start=v.lastIndexOf('\n',pos-1)+1,end=v.indexOf('\n',pos);if(end<0)end=v.length;
@@ -2797,10 +2800,35 @@
     pop.classList.remove('hidden');positionMention(ta,pop);
   }
   document.getElementById('bulkTodayIn').addEventListener('input',function(){bulkTodayCheck(this);});
+  // 줄 하나를 실제로 처리 — Enter 커밋(한 줄)과 적용 버튼(붙여넣은 여러 줄 등) 둘 다
+  // 이 함수 하나를 거침.
+  function commitBulkTodayLine(title){
+    title=(title||'').trim();if(!title)return null;
+    var due=document.getElementById('bulkTodayDue').value||todayISO();
+    var pool=wsTodos().filter(function(t){return !t.done&&!t.today;});
+    var mi=-1;for(var i=0;i<pool.length;i++){if(norm(pool[i].title)===norm(title)){mi=i;break;}}
+    if(mi>=0){var t=pool[mi];t.today=true;t.bucket='active';putTodo(t);renderToday();renderProjects();return {matched:true};}
+    var nt={id:uid(),title:title,ws:state.ws,project:'',due:due,today:true,done:false,imp:1,est:0,repeat:'none',repDay:'',bucket:'active',lastDone:'',memoId:null,sort:0,subs:[],doneAt:'',archived:false,month:state.month||thisMonth(),review:''};
+    state.todos.unshift(nt);putTodo(nt);renderToday();renderProjects();return {matched:false};
+  }
   document.getElementById('bulkTodayIn').addEventListener('keydown',function(e){
     var pop=document.getElementById('bulkTodayPop');
     if(e.key==='Escape'&&!pop.classList.contains('hidden')){pop.classList.add('hidden');return;}
-    if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();applyBulkToday();}
+    if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();applyBulkToday();return;}
+    if(e.key!=='Enter'||e.isComposing||e.keyCode===229||e.shiftKey)return;
+    var ta=this,ln=bulkTodayLineRange(ta),line=ln.text.trim();
+    if(!line)return; // 빈 줄이면 평범하게 줄바꿈만
+    e.preventDefault();
+    var pickTitle=line;
+    if(!pop.classList.contains('hidden')){
+      var first=pop.querySelector('.mentionitem[data-id]');
+      if(first){var pt=tById(first.dataset.id);if(pt)pickTitle=pt.title;}
+    }
+    commitBulkTodayLine(pickTitle);
+    var v=ta.value,restStart=ln.end<v.length?ln.end+1:ln.end;
+    ta.value=v.slice(0,ln.start)+v.slice(restStart);
+    ta.setSelectionRange(ln.start,ln.start);
+    pop.classList.add('hidden');
   });
   document.getElementById('bulkTodayPop').addEventListener('mousedown',function(e){e.preventDefault();});
   document.getElementById('bulkTodayPop').addEventListener('click',function(e){
@@ -2816,34 +2844,30 @@
     var ta=document.getElementById('bulkTodayIn');
     var lines=ta.value.split('\n').map(function(s){return s.trim();}).filter(Boolean);
     if(!lines.length){showToast('먼저 할일을 적어주세요');return;}
-    var due=document.getElementById('bulkTodayDue').value||todayISO();
-    var pool=wsTodos().filter(function(t){return !t.done&&!t.today;});
     var addedExisting=0,addedNew=0;
-    lines.forEach(function(line){
-      var mi=-1;for(var i=0;i<pool.length;i++){if(norm(pool[i].title)===norm(line)){mi=i;break;}}
-      if(mi>=0){var t=pool[mi];t.today=true;t.bucket='active';putTodo(t);pool.splice(mi,1);addedExisting++;}
-      else{var nt={id:uid(),title:line,ws:state.ws,project:'',due:due,today:true,done:false,imp:1,est:0,repeat:'none',repDay:'',bucket:'active',lastDone:'',memoId:null,sort:0,subs:[],doneAt:'',archived:false,month:state.month||thisMonth(),review:''};
-        state.todos.unshift(nt);putTodo(nt);addedNew++;}
-    });
+    lines.forEach(function(line){var r=commitBulkTodayLine(line);if(r){if(r.matched)addedExisting++;else addedNew++;}});
     ta.value='';document.getElementById('bulkTodayPop').classList.add('hidden');
     document.getElementById('bulkTodayPanel').classList.add('hidden');
-    renderAll();
     var parts=[];if(addedExisting)parts.push('기존 '+addedExisting+'개');if(addedNew)parts.push('새 '+addedNew+'개');
     showToast('오늘의 집중에 '+parts.join(' · ')+' 추가했어요');
   }
   document.getElementById('bulkTodayApply').addEventListener('click',applyBulkToday);
-  document.getElementById('bulkTodayCancel').addEventListener('click',function(){
+  // 줄을 쓰다가 Enter 없이 그냥 닫아도(=아직 처리 안 된 텍스트가 남아있으면) 잃어버리지
+  // 않게, 닫기 전에 적용과 같은 경로로 한 번 더 처리 — 비어있으면 그냥 닫기만.
+  function closeBulkTodayPanel(){
+    var ta=document.getElementById('bulkTodayIn');
+    if(ta.value.trim()){applyBulkToday();return;}
     document.getElementById('bulkTodayPanel').classList.add('hidden');
     document.getElementById('bulkTodayPop').classList.add('hidden');
-  });
+  }
+  document.getElementById('bulkTodayCancel').addEventListener('click',closeBulkTodayPanel);
   document.getElementById('bulkTodayDue').value=todayISO();
   document.getElementById('bulkTodayTog').addEventListener('click',function(){
     var panel=document.getElementById('bulkTodayPanel');
-    panel.classList.toggle('hidden');
-    if(!panel.classList.contains('hidden')){
-      if(!document.getElementById('bulkTodayDue').value)document.getElementById('bulkTodayDue').value=todayISO();
-      document.getElementById('bulkTodayIn').focus();
-    }else{document.getElementById('bulkTodayPop').classList.add('hidden');}
+    if(!panel.classList.contains('hidden')){closeBulkTodayPanel();return;}
+    panel.classList.remove('hidden');
+    if(!document.getElementById('bulkTodayDue').value)document.getElementById('bulkTodayDue').value=todayISO();
+    document.getElementById('bulkTodayIn').focus();
   });
   document.getElementById('projAll').addEventListener('keydown',function(e){
     if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
