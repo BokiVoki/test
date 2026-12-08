@@ -272,17 +272,14 @@
   }
   /* ===== 관찰일지(2026-12-08) — 퀵캡처 폼은 archform을 더 넓게 쓴 버전(+메모칸),
      목록 행은 링크/루틴 보드와 같은 .lkrow+.crEditTog(✎ 수정 펼침)+.lkdel(✕ 삭제) 패턴 재사용 */
-  .obsform{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line);margin-top:6px}
-  .obsform input{flex:1 1 140px;min-width:0;font:inherit;font-size:13.5px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);padding:6px 2px}
-  .obsform input:focus{outline:none;border-bottom-color:var(--accent)}
-  .obsnoteinput{flex:1 1 100%;min-height:40px;font:inherit;font-size:13px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);padding:6px 2px;resize:vertical}
+  .obsform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;padding:10px 0;border-top:1px solid var(--line);margin-top:6px}
+  .obsnoteinput{flex:1 1 100%;min-height:44px;font:inherit;font-size:13.5px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);padding:6px 2px;resize:vertical}
   .obsnoteinput:focus{outline:none;border-bottom-color:var(--accent)}
   .obsrow{align-items:flex-start}
   .obsrow .obstime{flex:none;font-family:var(--mono);font-size:11px;color:var(--faint);padding-top:2px;white-space:nowrap}
   .obsrow .obssum{flex:1;min-width:0;color:var(--text);white-space:normal;word-break:break-word;cursor:default}
-  .obsrow .obsnote-prev{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
-  .obsEditBox textarea.obsENote{flex:1 1 100%;min-height:50px;font:inherit;font-size:12.5px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);padding:4px 2px;resize:vertical}
-  .obsEditBox textarea.obsENote:focus{outline:none;border-bottom-color:var(--accent)}
+  .obsEditBox textarea.obsEContent{flex:1 1 100%;min-height:50px;font:inherit;font-size:12.5px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);padding:4px 2px;resize:vertical}
+  .obsEditBox textarea.obsEContent:focus{outline:none;border-bottom-color:var(--accent)}
   .arcResults{display:flex;flex-direction:column;gap:4px;width:100%;padding-left:22px}
   .arcResRow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer;padding:3px 0}
   .arcResRow:hover{color:var(--accent)}
@@ -912,16 +909,12 @@
   <div id="obs" class="hidden">
     <div id="obsNoTable" class="hidden"><p class="caphint">⚠️ 관찰일지 표가 아직 없어요 — Supabase에 SQL 마이그레이션을 먼저 실행해주세요.</p></div>
     <div id="obsBody">
-      <div class="bhead"><h2>관찰일지</h2><div class="r">그 순간 내 상태·감정·행동을 짧게 기록해둬요 — 나중에 텔레그램 "관찰" 명령으로도 여기에 쌓일 예정</div></div>
+      <div class="bhead"><h2>관찰일지</h2><div class="r">그 순간의 상태·감정·행동을 편하게 한 번에 기록해둬요 — 나중에 텔레그램 "관찰" 명령으로도 여기에 쌓일 예정</div></div>
       <div class="obsform" id="obsAddForm">
-        <input id="obsState" placeholder="상태 (예: 밤에 혼자, 마감 앞둠)" aria-label="상태">
-        <input id="obsEmotion" placeholder="감정 (예: 불안, 짜증)" aria-label="감정">
-        <input id="obsBehavior" placeholder="행동 (예: 유튜브만 봄)" aria-label="행동">
+        <textarea id="obsContent" class="obsnoteinput" placeholder="지금 어떤 상태인지, 어떤 감정을 느끼는지, 뭘 하고 있었는지 편하게 적어보세요 (Enter로 기록, Shift+Enter로 줄바꿈)"></textarea>
         <button class="btn-s" id="obsAdd">기록</button>
-        <textarea id="obsNote" class="obsnoteinput" placeholder="메모 — 더 자세히 적고 싶으면 (선택)"></textarea>
       </div>
-      <div class="archsearchbar"><input id="obsSearch" placeholder="🔍 관찰일지 검색 (상태·감정·행동·메모, 띄어쓰기 무시)" aria-label="관찰일지 검색"></div>
-      <div class="archchips" id="obsChips"></div>
+      <div class="archsearchbar"><input id="obsSearch" placeholder="🔍 관찰일지 검색 (띄어쓰기 무시)" aria-label="관찰일지 검색"></div>
       <div id="obsList"></div>
     </div>
   </div>
@@ -1375,24 +1368,23 @@
     state.archive.unshift(a);putArchiveEntry(a);ti.value='';renderArchiveTab();openArchDetail(a.id);
   }
 
-  // ── 관찰일지(2026-12-08) — 그 순간의 상태/감정/행동을 짧게 기록, 나중에 텔레그램
-  // 일정봇의 "관찰" 명령으로도 여기(observations 테이블)에 쌓이게 연결할 예정(아직 미착수).
-  var obsQ='';            // 관찰일지 전용 검색어(세션 한정, 전체검색(#q)과 별개 — 아카이브와 같은 이유)
-  var obsFilterEmotion=''; // 감정 필터 칩(세션 한정, ''=전체) — 실제로 쓴 감정값만 칩으로 뜸
-  var obsOpen={};          // 수정 박스 펼침 상태(id→bool, 세션 한정, calRoutines의 crOpen과 같은 패턴)
-  function fromObs(r){return {id:r.id,occurredAt:r.occurred_at||new Date().toISOString(),state:r.state||'',emotion:r.emotion||'',behavior:r.behavior||'',note:r.note||''};}
+  // ── 관찰일지(2026-12-08, 2026-12-08 단일필드로 단순화) — 그 순간의 상태·감정·행동을
+  // 나누지 않고 하나의 글로 기록. 나중에 텔레그램 일정봇의 "관찰" 명령으로도
+  // 여기(observations 테이블)에 쌓이게 연결할 예정(아직 미착수).
+  var obsQ='';    // 관찰일지 전용 검색어(세션 한정, 전체검색(#q)과 별개 — 아카이브와 같은 이유)
+  var obsOpen={}; // 수정 박스 펼침 상태(id→bool, 세션 한정, calRoutines의 crOpen과 같은 패턴)
+  function fromObs(r){return {id:r.id,occurredAt:r.occurred_at||new Date().toISOString(),content:r.content||''};}
   function putObs(o){if(!hasObservations)return;
-    sb.from('observations').upsert({id:o.id,owner:state.uid,occurred_at:o.occurredAt,state:o.state||'',emotion:o.emotion||'',behavior:o.behavior||'',note:o.note||''}).then(function(r){if(r.error)console.warn('observations',r.error.message);});}
+    sb.from('observations').upsert({id:o.id,owner:state.uid,occurred_at:o.occurredAt,content:o.content||''}).then(function(r){if(r.error)console.warn('observations',r.error.message);});}
   function delObsDB(id){if(!hasObservations)return;sb.from('observations').delete().eq('id',id).then(function(){});}
   function obsById(id){return state.observations.filter(function(x){return x.id===id;})[0];}
   function obsTimeLabel(iso){if(!iso)return '';var d=new Date(iso);if(isNaN(d))return '';return (d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
   function obsLocalDT(iso){return remindLocalDateStr(iso)+'T'+remindLocalTimeStr(iso);}
-  function obsSummary(o){var parts=[];if(o.state)parts.push(o.state);if(o.emotion)parts.push(o.emotion);if(o.behavior)parts.push(o.behavior);return parts.length?parts.join(' · '):'(상태·감정·행동 없음)';}
   function obsRow(o){
     var open=!!obsOpen[o.id];
     return '<div class="lkrow obsrow" data-obs="'+o.id+'">'
       +'<span class="obstime">'+obsTimeLabel(o.occurredAt)+'</span>'
-      +'<span class="obssum">'+esc(obsSummary(o))+(o.note?'<span class="obsnote-prev">'+esc(o.note)+'</span>':'')+'</span>'
+      +'<span class="obssum">'+esc(o.content)+'</span>'
       +'<span class="crEditTog" data-act="obs-edit" title="수정">'+(open?'▴':'✎')+'</span>'
       +'<span class="lkdel" data-act="obs-del" title="지우기">✕</span></div>'
       +(open?obsEditRow(o):'');
@@ -1400,10 +1392,7 @@
   function obsEditRow(o){
     return '<div class="crEditBox obsEditBox" data-obs="'+o.id+'">'
       +'<input type="datetime-local" class="obsEWhen" value="'+obsLocalDT(o.occurredAt)+'">'
-      +'<input class="obsEState" placeholder="상태" value="'+esc(o.state)+'">'
-      +'<input class="obsEEmotion" placeholder="감정" value="'+esc(o.emotion)+'">'
-      +'<input class="obsEBehavior" placeholder="행동" value="'+esc(o.behavior)+'">'
-      +'<textarea class="obsENote" placeholder="메모">'+esc(o.note)+'</textarea>'
+      +'<textarea class="obsEContent" placeholder="내용">'+esc(o.content)+'</textarea>'
       +'<button class="btn-s" data-act="obs-save">저장</button>'
     +'</div>';
   }
@@ -1413,28 +1402,22 @@
     noTbl.classList.toggle('hidden',hasObservations);
     body.classList.toggle('hidden',!hasObservations);
     if(!hasObservations)return;
-    var chipsEl=document.getElementById('obsChips');
-    var counts={};state.observations.forEach(function(o){if(o.emotion)counts[o.emotion]=(counts[o.emotion]||0)+1;});
-    var emoList=Object.keys(counts).sort(function(a,b){return counts[b]-counts[a];});
-    chipsEl.innerHTML='<span class="archchip'+(obsFilterEmotion===''?' on':'')+'" data-act="obs-filter" data-emotion="">전체 '+state.observations.length+'</span>'
-      +emoList.map(function(e){return '<span class="archchip'+(obsFilterEmotion===e?' on':'')+'" data-act="obs-filter" data-emotion="'+esc(e)+'">'+esc(e)+' '+counts[e]+'</span>';}).join('');
     var q=norm(obsQ);
     var list=state.observations.filter(function(o){
-      if(obsFilterEmotion&&o.emotion!==obsFilterEmotion)return false;
-      if(q&&norm([o.state,o.emotion,o.behavior,o.note].join(' ')).indexOf(q)<0)return false;
+      if(q&&norm(o.content).indexOf(q)<0)return false;
       return true;
     }).sort(function(a,b){return (b.occurredAt||'').localeCompare(a.occurredAt||'');});
     document.getElementById('obsList').innerHTML=list.length?list.map(obsRow).join('')
-      :((q||obsFilterEmotion)?'<p class="boardempty">검색·필터 결과가 없어요</p>':'<p class="boardempty">아직 기록이 없어요 — 지금 느끼는 상태·감정·행동을 짧게 적어보세요</p>');
+      :(q?'<p class="boardempty">검색 결과가 없어요</p>':'<p class="boardempty">아직 기록이 없어요 — 지금 느끼는 걸 짧게 적어보세요</p>');
   }
   function addObs(){
     if(!hasObservations){showToast('관찰일지 표가 아직 없어요');return;}
-    var si=document.getElementById('obsState'),ei=document.getElementById('obsEmotion'),bi=document.getElementById('obsBehavior'),ni=document.getElementById('obsNote');
-    var st=si.value.trim(),em=ei.value.trim(),be=bi.value.trim(),no=ni.value.trim();
-    if(!st&&!em&&!be&&!no){showToast('상태·감정·행동·메모 중 하나는 적어주세요');si.focus();return;}
-    var o={id:uid(),occurredAt:new Date().toISOString(),state:st,emotion:em,behavior:be,note:no};
+    var ci=document.getElementById('obsContent');
+    var content=ci.value.trim();
+    if(!content){showToast('내용을 입력해주세요');ci.focus();return;}
+    var o={id:uid(),occurredAt:new Date().toISOString(),content:content};
     state.observations.unshift(o);putObs(o);
-    si.value='';ei.value='';bi.value='';ni.value='';
+    ci.value='';
     renderObsTab();showToast('기록했어요');
   }
 
@@ -3190,7 +3173,7 @@
   document.getElementById('arcTitle').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)addArchive();});
   document.getElementById('archSearch').addEventListener('input',function(){arcQ=this.value;renderArchiveTab();});
   document.getElementById('obsAdd').addEventListener('click',addObs);
-  ['obsState','obsEmotion','obsBehavior'].forEach(function(id){document.getElementById(id).addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)addObs();});});
+  document.getElementById('obsContent').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();addObs();}});
   document.getElementById('obsSearch').addEventListener('input',function(){obsQ=this.value;renderObsTab();});
   document.getElementById('archStatusFilter').addEventListener('change',function(){arcFilterStatus=this.value;renderArchiveTab();});
   // 아카이브 상세(노션st 모달) — 속성/메모는 바뀌는 즉시 저장(자동저장), 저장 버튼 없음
@@ -3289,7 +3272,6 @@
       var adEl=el.closest('[data-arc]'),a=adEl&&archiveById(adEl.dataset.arc);if(!a)return;
       var ai=state.archive.indexOf(a);state.archive.splice(ai,1);delArchiveDB(a.id);renderArchiveTab();
       showToast('아카이브에서 지웠어요',function(){state.archive.splice(ai,0,a);putArchiveEntry(a);renderArchiveTab();});}
-    else if(act==='obs-filter'){obsFilterEmotion=el.dataset.emotion||'';renderObsTab();}
     else if(act==='obs-edit'){
       var oeEl=el.closest('[data-obs]');if(!oeEl)return;
       obsOpen[oeEl.dataset.obs]=!obsOpen[oeEl.dataset.obs];renderObsTab();}
@@ -3302,10 +3284,9 @@
       var o2=obsById(obEl.dataset.obs);if(!o2)return;
       var whenVal=obEl.querySelector('.obsEWhen').value;
       if(whenVal)o2.occurredAt=new Date(whenVal).toISOString();
-      o2.state=obEl.querySelector('.obsEState').value.trim();
-      o2.emotion=obEl.querySelector('.obsEEmotion').value.trim();
-      o2.behavior=obEl.querySelector('.obsEBehavior').value.trim();
-      o2.note=obEl.querySelector('.obsENote').value.trim();
+      var cv=obEl.querySelector('.obsEContent').value.trim();
+      if(!cv){showToast('내용을 입력해주세요');return;}
+      o2.content=cv;
       putObs(o2);obsOpen[o2.id]=false;renderObsTab();showToast('수정했어요');}
     else if(act==='prg-open'&&t){if(!hasProgress){showToast('진행 기록 표가 아직 없어요');return;}
       prgOpen[t.id]=!prgOpen[t.id];renderProjects();
