@@ -270,6 +270,19 @@
     #archiveBody #archChips{order:3}
     #archiveBody #archList{order:4}
   }
+  /* ===== 관찰일지(2026-12-08) — 퀵캡처 폼은 archform을 더 넓게 쓴 버전(+메모칸),
+     목록 행은 링크/루틴 보드와 같은 .lkrow+.crEditTog(✎ 수정 펼침)+.lkdel(✕ 삭제) 패턴 재사용 */
+  .obsform{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line);margin-top:6px}
+  .obsform input{flex:1 1 140px;min-width:0;font:inherit;font-size:13.5px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);padding:6px 2px}
+  .obsform input:focus{outline:none;border-bottom-color:var(--accent)}
+  .obsnoteinput{flex:1 1 100%;min-height:40px;font:inherit;font-size:13px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);padding:6px 2px;resize:vertical}
+  .obsnoteinput:focus{outline:none;border-bottom-color:var(--accent)}
+  .obsrow{align-items:flex-start}
+  .obsrow .obstime{flex:none;font-family:var(--mono);font-size:11px;color:var(--faint);padding-top:2px;white-space:nowrap}
+  .obsrow .obssum{flex:1;min-width:0;color:var(--text);white-space:normal;word-break:break-word;cursor:default}
+  .obsrow .obsnote-prev{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+  .obsEditBox textarea.obsENote{flex:1 1 100%;min-height:50px;font:inherit;font-size:12.5px;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line-2);padding:4px 2px;resize:vertical}
+  .obsEditBox textarea.obsENote:focus{outline:none;border-bottom-color:var(--accent)}
   .arcResults{display:flex;flex-direction:column;gap:4px;width:100%;padding-left:22px}
   .arcResRow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer;padding:3px 0}
   .arcResRow:hover{color:var(--accent)}
@@ -773,6 +786,7 @@
       <button role="tab" aria-selected="false" data-tab="memo">메모</button>
       <button role="tab" aria-selected="false" data-tab="art">그림공부</button>
       <button role="tab" aria-selected="false" data-tab="archive">아카이브</button>
+      <button role="tab" aria-selected="false" data-tab="obs">관찰일지</button>
     </nav>
     <div class="right">
       <button class="theme" id="theme" title="테마 전환" aria-label="테마 전환">◐</button>
@@ -893,6 +907,22 @@
         <select id="arcType" aria-label="종류"></select>
         <button class="btn-s" id="arcAdd">추가</button>
       </div>
+    </div>
+  </div>
+  <div id="obs" class="hidden">
+    <div id="obsNoTable" class="hidden"><p class="caphint">⚠️ 관찰일지 표가 아직 없어요 — Supabase에 SQL 마이그레이션을 먼저 실행해주세요.</p></div>
+    <div id="obsBody">
+      <div class="bhead"><h2>관찰일지</h2><div class="r">그 순간 내 상태·감정·행동을 짧게 기록해둬요 — 나중에 텔레그램 "관찰" 명령으로도 여기에 쌓일 예정</div></div>
+      <div class="obsform" id="obsAddForm">
+        <input id="obsState" placeholder="상태 (예: 밤에 혼자, 마감 앞둠)" aria-label="상태">
+        <input id="obsEmotion" placeholder="감정 (예: 불안, 짜증)" aria-label="감정">
+        <input id="obsBehavior" placeholder="행동 (예: 유튜브만 봄)" aria-label="행동">
+        <button class="btn-s" id="obsAdd">기록</button>
+        <textarea id="obsNote" class="obsnoteinput" placeholder="메모 — 더 자세히 적고 싶으면 (선택)"></textarea>
+      </div>
+      <div class="archsearchbar"><input id="obsSearch" placeholder="🔍 관찰일지 검색 (상태·감정·행동·메모, 띄어쓰기 무시)" aria-label="관찰일지 검색"></div>
+      <div class="archchips" id="obsChips"></div>
+      <div id="obsList"></div>
     </div>
   </div>
   <p class="foot">Supabase에 저장돼요 · 로그인한 기기 어디서든 동기화</p>
@@ -1068,6 +1098,7 @@
   var hasLedger=false; // ledger 테이블이 있으면 true (가계부 탭, 2026-09-27)
   var hasLedgerRecurring=false; // ledger_recurring 테이블이 있으면 true (반복 지출/수입, 2026-09-28)
   var hasLedgerRecurringId=false; // ledger.recurring_id 컬럼이 있으면 true (반복 항목이 만든 기록 추적용, 2026-09-28)
+  var hasObservations=false; // observations 테이블이 있으면 true (관찰일지 탭 — 그 순간의 상태/감정/행동 기록, 2026-12-08)
   var prgOpen={};        // 진행 기록 펼침 상태 (todoId→bool, 세션 한정)
   var remindOpen={};     // ⏰ 알림 설정 박스 펼침 상태 (todoId→bool, 세션 한정)
   var subRemindOpen={};  // 하위 항목 ⏰ 알림 설정 박스 펼침 상태 (2026-09-30, "todoId:서브인덱스"→bool, 세션 한정)
@@ -1344,6 +1375,69 @@
     state.archive.unshift(a);putArchiveEntry(a);ti.value='';renderArchiveTab();openArchDetail(a.id);
   }
 
+  // ── 관찰일지(2026-12-08) — 그 순간의 상태/감정/행동을 짧게 기록, 나중에 텔레그램
+  // 일정봇의 "관찰" 명령으로도 여기(observations 테이블)에 쌓이게 연결할 예정(아직 미착수).
+  var obsQ='';            // 관찰일지 전용 검색어(세션 한정, 전체검색(#q)과 별개 — 아카이브와 같은 이유)
+  var obsFilterEmotion=''; // 감정 필터 칩(세션 한정, ''=전체) — 실제로 쓴 감정값만 칩으로 뜸
+  var obsOpen={};          // 수정 박스 펼침 상태(id→bool, 세션 한정, calRoutines의 crOpen과 같은 패턴)
+  function fromObs(r){return {id:r.id,occurredAt:r.occurred_at||new Date().toISOString(),state:r.state||'',emotion:r.emotion||'',behavior:r.behavior||'',note:r.note||''};}
+  function putObs(o){if(!hasObservations)return;
+    sb.from('observations').upsert({id:o.id,owner:state.uid,occurred_at:o.occurredAt,state:o.state||'',emotion:o.emotion||'',behavior:o.behavior||'',note:o.note||''}).then(function(r){if(r.error)console.warn('observations',r.error.message);});}
+  function delObsDB(id){if(!hasObservations)return;sb.from('observations').delete().eq('id',id).then(function(){});}
+  function obsById(id){return state.observations.filter(function(x){return x.id===id;})[0];}
+  function obsTimeLabel(iso){if(!iso)return '';var d=new Date(iso);if(isNaN(d))return '';return (d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
+  function obsLocalDT(iso){return remindLocalDateStr(iso)+'T'+remindLocalTimeStr(iso);}
+  function obsSummary(o){var parts=[];if(o.state)parts.push(o.state);if(o.emotion)parts.push(o.emotion);if(o.behavior)parts.push(o.behavior);return parts.length?parts.join(' · '):'(상태·감정·행동 없음)';}
+  function obsRow(o){
+    var open=!!obsOpen[o.id];
+    return '<div class="lkrow obsrow" data-obs="'+o.id+'">'
+      +'<span class="obstime">'+obsTimeLabel(o.occurredAt)+'</span>'
+      +'<span class="obssum">'+esc(obsSummary(o))+(o.note?'<span class="obsnote-prev">'+esc(o.note)+'</span>':'')+'</span>'
+      +'<span class="crEditTog" data-act="obs-edit" title="수정">'+(open?'▴':'✎')+'</span>'
+      +'<span class="lkdel" data-act="obs-del" title="지우기">✕</span></div>'
+      +(open?obsEditRow(o):'');
+  }
+  function obsEditRow(o){
+    return '<div class="crEditBox obsEditBox" data-obs="'+o.id+'">'
+      +'<input type="datetime-local" class="obsEWhen" value="'+obsLocalDT(o.occurredAt)+'">'
+      +'<input class="obsEState" placeholder="상태" value="'+esc(o.state)+'">'
+      +'<input class="obsEEmotion" placeholder="감정" value="'+esc(o.emotion)+'">'
+      +'<input class="obsEBehavior" placeholder="행동" value="'+esc(o.behavior)+'">'
+      +'<textarea class="obsENote" placeholder="메모">'+esc(o.note)+'</textarea>'
+      +'<button class="btn-s" data-act="obs-save">저장</button>'
+    +'</div>';
+  }
+  function renderObsTab(){
+    var noTbl=document.getElementById('obsNoTable'),body=document.getElementById('obsBody');
+    if(!noTbl)return;
+    noTbl.classList.toggle('hidden',hasObservations);
+    body.classList.toggle('hidden',!hasObservations);
+    if(!hasObservations)return;
+    var chipsEl=document.getElementById('obsChips');
+    var counts={};state.observations.forEach(function(o){if(o.emotion)counts[o.emotion]=(counts[o.emotion]||0)+1;});
+    var emoList=Object.keys(counts).sort(function(a,b){return counts[b]-counts[a];});
+    chipsEl.innerHTML='<span class="archchip'+(obsFilterEmotion===''?' on':'')+'" data-act="obs-filter" data-emotion="">전체 '+state.observations.length+'</span>'
+      +emoList.map(function(e){return '<span class="archchip'+(obsFilterEmotion===e?' on':'')+'" data-act="obs-filter" data-emotion="'+esc(e)+'">'+esc(e)+' '+counts[e]+'</span>';}).join('');
+    var q=norm(obsQ);
+    var list=state.observations.filter(function(o){
+      if(obsFilterEmotion&&o.emotion!==obsFilterEmotion)return false;
+      if(q&&norm([o.state,o.emotion,o.behavior,o.note].join(' ')).indexOf(q)<0)return false;
+      return true;
+    }).sort(function(a,b){return (b.occurredAt||'').localeCompare(a.occurredAt||'');});
+    document.getElementById('obsList').innerHTML=list.length?list.map(obsRow).join('')
+      :((q||obsFilterEmotion)?'<p class="boardempty">검색·필터 결과가 없어요</p>':'<p class="boardempty">아직 기록이 없어요 — 지금 느끼는 상태·감정·행동을 짧게 적어보세요</p>');
+  }
+  function addObs(){
+    if(!hasObservations){showToast('관찰일지 표가 아직 없어요');return;}
+    var si=document.getElementById('obsState'),ei=document.getElementById('obsEmotion'),bi=document.getElementById('obsBehavior'),ni=document.getElementById('obsNote');
+    var st=si.value.trim(),em=ei.value.trim(),be=bi.value.trim(),no=ni.value.trim();
+    if(!st&&!em&&!be&&!no){showToast('상태·감정·행동·메모 중 하나는 적어주세요');si.focus();return;}
+    var o={id:uid(),occurredAt:new Date().toISOString(),state:st,emotion:em,behavior:be,note:no};
+    state.observations.unshift(o);putObs(o);
+    si.value='';ei.value='';bi.value='';ni.value='';
+    renderObsTab();showToast('기록했어요');
+  }
+
   // toast
   var toast=document.getElementById('toast'),toastMsg=document.getElementById('toastMsg'),toastUndo=document.getElementById('toastUndo'),tHide;
   function showToast(msg,undo){toastMsg.textContent=msg;if(undo)undoHist.push(undo);toastUndo.classList.toggle('hidden',!undo);toast.classList.add('show');clearTimeout(tHide);tHide=setTimeout(function(){toast.classList.remove('show');},undo?4000:1500);}
@@ -1438,7 +1532,7 @@
   // ===== DATA LOAD =====
   function loadData(){
     sb.auth.getUser().then(function(u){state.uid=(u.data&&u.data.user)?u.data.user.id:null;});
-    Promise.all([sb.from('todos').select('*'),sb.from('memos').select('*'),sb.from('settings').select('data'),sb.from('todos').select('archived').limit(1),sb.from('todos').select('subs').limit(1),sb.from('todos').select('dep').limit(1),sb.from('memos').select('updated').limit(1),sb.from('todos').select('endd').limit(1),sb.from('art_artists').select('*'),sb.from('art_works').select('*'),sb.from('art_works').select('sketch_url').limit(1),sb.from('memos').select('images').limit(1),sb.from('todos').select('donelog').limit(1),sb.from('todos').select('month').limit(1),sb.from('agenda').select('*'),sb.from('links').select('*'),sb.from('progress').select('*'),sb.from('journal').select('*'),sb.from('routines').select('*'),sb.from('memos').select('pinned').limit(1),sb.from('journal').select('goal').limit(1),sb.from('push_subscriptions').select('endpoint').limit(1),sb.from('cal_routines').select('*'),sb.from('cal_routines').select('slot').limit(1),sb.from('routines').select('unit').limit(1),sb.from('cal_routines').select('history').limit(1),sb.from('archive').select('*'),sb.from('ledger').select('*'),sb.from('ledger_recurring').select('*'),sb.from('ledger').select('recurring_id').limit(1),sb.from('memos').select('linkmemo').limit(1),sb.from('agenda').select('memoid').limit(1),sb.from('todos').select('remind_at').limit(1),sb.from('routines').select('day').limit(1),sb.from('memos').select('linkproject').limit(1),sb.from('memos').select('mentions').limit(1)]).then(function(res){
+    Promise.all([sb.from('todos').select('*'),sb.from('memos').select('*'),sb.from('settings').select('data'),sb.from('todos').select('archived').limit(1),sb.from('todos').select('subs').limit(1),sb.from('todos').select('dep').limit(1),sb.from('memos').select('updated').limit(1),sb.from('todos').select('endd').limit(1),sb.from('art_artists').select('*'),sb.from('art_works').select('*'),sb.from('art_works').select('sketch_url').limit(1),sb.from('memos').select('images').limit(1),sb.from('todos').select('donelog').limit(1),sb.from('todos').select('month').limit(1),sb.from('agenda').select('*'),sb.from('links').select('*'),sb.from('progress').select('*'),sb.from('journal').select('*'),sb.from('routines').select('*'),sb.from('memos').select('pinned').limit(1),sb.from('journal').select('goal').limit(1),sb.from('push_subscriptions').select('endpoint').limit(1),sb.from('cal_routines').select('*'),sb.from('cal_routines').select('slot').limit(1),sb.from('routines').select('unit').limit(1),sb.from('cal_routines').select('history').limit(1),sb.from('archive').select('*'),sb.from('ledger').select('*'),sb.from('ledger_recurring').select('*'),sb.from('ledger').select('recurring_id').limit(1),sb.from('memos').select('linkmemo').limit(1),sb.from('agenda').select('memoid').limit(1),sb.from('todos').select('remind_at').limit(1),sb.from('routines').select('day').limit(1),sb.from('memos').select('linkproject').limit(1),sb.from('memos').select('mentions').limit(1),sb.from('observations').select('*')]).then(function(res){
       var a=res[0],b=res[1],s=res[2];
       hasArchive=!(res[3]&&res[3].error);  // archived 컬럼이 있으면 완료함 기능 저장 켜짐
       hasSubs=!(res[4]&&res[4].error);     // subs 컬럼이 있으면 하위 항목 저장 켜짐
@@ -1472,6 +1566,7 @@
       hasRemind=!(res[32]&&res[32].error); // todos.remind_at 컬럼 있으면 할일별 ⏰ 푸시 알림 켜짐(2026-09-29)
       hasMemoLinkProject=!(res[34]&&res[34].error); // memos.linkproject 컬럼 있으면 메모↔프로젝트 연결 켜짐(2026-10-03)
       hasMemoMentions=!(res[35]&&res[35].error); // memos.mentions 컬럼 있으면 본문 @멘션 전부가 각자 클릭 가능한 링크로 켜짐(2026-12-01)
+      hasObservations=!(res[36]&&res[36].error); // observations 테이블 있으면 관찰일지 탭 켜짐(2026-12-08)
       if(a.error){showToast('불러오기 오류: '+a.error.message);return;}
       state.todos=(a.data||[]).map(fromT);
       state.memos=(b.data&&!b.error)?b.data.map(fromM):[];
@@ -1485,6 +1580,7 @@
       state.routines=(hasRoutines&&res[18].data)?res[18].data.map(function(r){return {id:r.id,ws:r.ws||'일',project:r.project||'',title:r.title||'',kind:r.cycle||'monthly',unit:r.unit||'day',n:r.n||1,weekdays:Array.isArray(r.weekdays)?r.weekdays:[],day:r.day||null,nextDue:r.next_due||'',doneToday:!!r.done_today,imp:r.imp||1,sort:r.sort||0,active:r.active!==false,created:r.created||''};}):[];
       state.calRoutines=(hasCalRoutines&&res[22].data)?res[22].data.map(fromCalRoutine):[];
       state.archive=(hasContentArchive&&res[26].data)?res[26].data.map(fromArchive):[];
+      state.observations=(hasObservations&&res[36].data)?res[36].data.map(fromObs):[];
       state.month=thisMonth();            // 항상 이번 달로 열림 (◀ ▶ 로 지난 달을 넘겨볼 수 있음)
       state.jDate=weekKey(mondayOf(todayISO()));  // 저널은 이번 주 칸부터
       dailyResetToday();
@@ -2593,7 +2689,7 @@
     });
   })();
 
-  function renderAll(){syncLinks();renderToday();renderDue();renderMonthNav();renderInbox();renderProjects();renderAgenda();renderLinkBoards();renderRoutines();renderCalRoutines();renderCal();renderMemos();renderJournal();renderDone();renderArt();renderArchiveTab();updateHomeSegCount();if(state.q)runSearch();}
+  function renderAll(){syncLinks();renderToday();renderDue();renderMonthNav();renderInbox();renderProjects();renderAgenda();renderLinkBoards();renderRoutines();renderCalRoutines();renderCal();renderMemos();renderJournal();renderDone();renderArt();renderArchiveTab();renderObsTab();updateHomeSegCount();if(state.q)runSearch();}
   // 모바일 "보드" 탭에 살짝 붙는 숫자 — 주머니 + 체크 안 한 회의 안건 합
   function updateHomeSegCount(){
     var el=document.getElementById('hsnCount');if(!el)return;
@@ -2623,7 +2719,7 @@
 
   // ===== events =====
   document.getElementById('theme').addEventListener('click',function(){var c=document.documentElement.getAttribute('data-theme');if(!c)c=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';c=c==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',c);state.theme=c;savePrefs();});
-  var panels={home:document.getElementById('home'),journal:document.getElementById('journal'),memo:document.getElementById('memo'),art:document.getElementById('art'),archive:document.getElementById('archive')};
+  var panels={home:document.getElementById('home'),journal:document.getElementById('journal'),memo:document.getElementById('memo'),art:document.getElementById('art'),archive:document.getElementById('archive'),obs:document.getElementById('obs')};
   function switchTab(name){state.tab=name;state.q='';var qi=document.getElementById('q');if(qi)qi.value='';var nq=document.getElementById('navSearchIn');if(nq)nq.value='';closeNavMenu();document.getElementById('qClear').classList.add('hidden');document.getElementById('searchView').classList.add('hidden');document.querySelectorAll('.tabs button').forEach(function(x){x.setAttribute('aria-selected',x.dataset.tab===name);});for(var k in panels)panels[k].classList.toggle('hidden',k!==name);
     // 메모 트리가 탭이 숨겨진(display:none) 상태에서 처음 그려지면 textarea.mseg의 scrollHeight가 0으로 잡혀
     // 내용이 있어도 높이 0으로 보이지 않는 문제(다른 메모 들어갔다 오면 그때는 보이는 상태에서 다시 그려져 정상) →
@@ -3093,6 +3189,9 @@
   document.getElementById('arcAdd').addEventListener('click',addArchive);
   document.getElementById('arcTitle').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)addArchive();});
   document.getElementById('archSearch').addEventListener('input',function(){arcQ=this.value;renderArchiveTab();});
+  document.getElementById('obsAdd').addEventListener('click',addObs);
+  ['obsState','obsEmotion','obsBehavior'].forEach(function(id){document.getElementById(id).addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)addObs();});});
+  document.getElementById('obsSearch').addEventListener('input',function(){obsQ=this.value;renderObsTab();});
   document.getElementById('archStatusFilter').addEventListener('change',function(){arcFilterStatus=this.value;renderArchiveTab();});
   // 아카이브 상세(노션st 모달) — 속성/메모는 바뀌는 즉시 저장(자동저장), 저장 버튼 없음
   var archDetailEl=document.getElementById('archDetailModal');
@@ -3190,6 +3289,24 @@
       var adEl=el.closest('[data-arc]'),a=adEl&&archiveById(adEl.dataset.arc);if(!a)return;
       var ai=state.archive.indexOf(a);state.archive.splice(ai,1);delArchiveDB(a.id);renderArchiveTab();
       showToast('아카이브에서 지웠어요',function(){state.archive.splice(ai,0,a);putArchiveEntry(a);renderArchiveTab();});}
+    else if(act==='obs-filter'){obsFilterEmotion=el.dataset.emotion||'';renderObsTab();}
+    else if(act==='obs-edit'){
+      var oeEl=el.closest('[data-obs]');if(!oeEl)return;
+      obsOpen[oeEl.dataset.obs]=!obsOpen[oeEl.dataset.obs];renderObsTab();}
+    else if(act==='obs-del'){
+      var odEl=el.closest('[data-obs]'),o=odEl&&obsById(odEl.dataset.obs);if(!o)return;
+      var oi=state.observations.indexOf(o);state.observations.splice(oi,1);delObsDB(o.id);renderObsTab();
+      showToast('관찰 기록을 지웠어요',function(){state.observations.splice(oi,0,o);putObs(o);renderObsTab();});}
+    else if(act==='obs-save'){
+      var obEl=el.closest('.obsEditBox');if(!obEl)return;
+      var o2=obsById(obEl.dataset.obs);if(!o2)return;
+      var whenVal=obEl.querySelector('.obsEWhen').value;
+      if(whenVal)o2.occurredAt=new Date(whenVal).toISOString();
+      o2.state=obEl.querySelector('.obsEState').value.trim();
+      o2.emotion=obEl.querySelector('.obsEEmotion').value.trim();
+      o2.behavior=obEl.querySelector('.obsEBehavior').value.trim();
+      o2.note=obEl.querySelector('.obsENote').value.trim();
+      putObs(o2);obsOpen[o2.id]=false;renderObsTab();showToast('수정했어요');}
     else if(act==='prg-open'&&t){if(!hasProgress){showToast('진행 기록 표가 아직 없어요');return;}
       prgOpen[t.id]=!prgOpen[t.id];renderProjects();
       if(prgOpen[t.id]){var pin0=document.querySelector('tr.prgrow[data-id="'+t.id+'"] .prgin');if(pin0)pin0.focus();}}
