@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>하루 · 관찰</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="favicon-16.png" type="image/png" sizes="16x16">
+<link rel="icon" href="favicon-512.png" type="image/png" sizes="512x512">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="관찰">
+<meta name="theme-color" content="#F1F3F6">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  /* 핸드폰 홈 화면에 아이콘으로 추가해두고 바로 열어서 한 줄 적는 용도의
+     단일목적 페이지(2026-12-08) — 하루앱 관찰일지 탭(index.html)과 완전히 같은
+     observations.content 한 칸짜리 스키마를 그대로 씀. 입력칸 하나 + 기록 버튼이
+     전부이고, 수정/삭제는 하루앱 관찰일지 탭에서 하도록 일부러 안 넣음 — 이 페이지는
+     "그 순간 빨리 적기"에만 집중. 색은 하루앱과 같은 호크니풍 스카이블루+버건디. */
+  :root{
+    --bg:#F1F3F6; --panel:#FFFFFF; --sunk:#E9EDF1; --line:#DCE1E6; --line-2:#C7CDD4;
+    --text:#161719; --muted:#6B7280; --faint:#9CA3AF; --accent:#0E76AC; --accent-2:#7A2743; --on-accent:#FFFFFF;
+    --shadowc:rgba(22,23,25,.08);
+    --sans:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
+  }
+  @media (prefers-color-scheme:dark){:root{--bg:#15171A;--panel:#1E2124;--sunk:#262A2E;--line:#33373C;--line-2:#484E55;--text:#ECEDEF;--muted:#9AA1AB;--faint:#6B7280;--accent:#5FB4E6;--accent-2:#E58FA6;--on-accent:#0E1B24;--shadowc:rgba(0,0,0,.4);}}
+  :root[data-theme="light"]{--bg:#F1F3F6;--panel:#FFFFFF;--sunk:#E9EDF1;--line:#DCE1E6;--line-2:#C7CDD4;--text:#161719;--muted:#6B7280;--faint:#9CA3AF;--accent:#0E76AC;--accent-2:#7A2743;--on-accent:#FFFFFF;--shadowc:rgba(22,23,25,.08);}
+  :root[data-theme="dark"]{--bg:#15171A;--panel:#1E2124;--sunk:#262A2E;--line:#33373C;--line-2:#484E55;--text:#ECEDEF;--muted:#9AA1AB;--faint:#6B7280;--accent:#5FB4E6;--accent-2:#E58FA6;--on-accent:#0E1B24;--shadowc:rgba(0,0,0,.4);}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  .hidden{display:none!important}
+  button,input,textarea{font:inherit;color:inherit}
+
+  .authwrap{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:80;padding:20px}
+  .authcard{width:100%;max-width:300px;display:flex;flex-direction:column;gap:12px;padding:26px 22px;background:var(--panel);border-radius:14px;box-shadow:0 8px 24px var(--shadowc)}
+  .authcard form{display:flex;flex-direction:column;gap:9px}
+  .authcard h1{font-size:19px;font-weight:700;margin:0 0 2px;color:var(--accent)}
+  .authcard p.sub{margin:0 0 8px;color:var(--muted);font-size:12.5px}
+  .authcard input{font:inherit;font-size:15px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--sunk);color:var(--text)}
+  .authcard input:focus{outline:none;border-color:var(--accent)}
+  .authcard .row{display:flex;gap:8px}
+  .authcard .row button{flex:1;font-size:13.5px;padding:11px;cursor:pointer;background:var(--accent);color:var(--on-accent);border:0;border-radius:9px}
+  .authcard .row button#logSignupBtn{background:var(--sunk);color:var(--text);border:1px solid var(--line)}
+  #authMsg{font-size:12px;color:var(--accent-2);min-height:15px}
+
+  .wrap{max-width:460px;margin:0 auto;padding:22px 16px 40px;min-height:100vh;display:flex;flex-direction:column}
+  .brand{font-size:14px;font-weight:700;color:var(--accent);margin-bottom:2px}
+  .hint{font-size:12.5px;color:var(--muted);margin:0 0 16px}
+  textarea#obsIn{flex:none;width:100%;min-height:140px;font-size:17px;line-height:1.5;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);resize:vertical}
+  textarea#obsIn:focus{outline:none;border-color:var(--accent)}
+  .hintkey{font-size:11.5px;color:var(--faint);margin:6px 2px 16px}
+  #obsBtn{font-size:15px;font-weight:600;padding:14px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);cursor:pointer}
+  #obsBtn:active{opacity:.85}
+  .recent{margin-top:28px}
+  .recent h2{font-size:12px;color:var(--muted);font-weight:600;margin:0 0 8px;letter-spacing:.02em}
+  .recrow{padding:9px 0;border-top:1px solid var(--line);display:flex;gap:10px;align-items:baseline}
+  .recrow:first-child{border-top:0}
+  .rectime{flex:none;font-size:11px;color:var(--faint);white-space:nowrap}
+  .rectext{font-size:13.5px;color:var(--text);word-break:break-word}
+  .footlink{margin-top:auto;padding-top:24px;text-align:center}
+  .footlink a{font-size:12px;color:var(--muted);text-decoration:none;border-bottom:1px dashed var(--muted)}
+  .footlink a:hover{color:var(--accent-2);border-color:var(--accent-2)}
+
+  .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:var(--text);color:var(--bg);font-size:13px;padding:10px 16px;opacity:0;pointer-events:none;transition:.18s;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,.28)}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<div id="auth" class="authwrap">
+  <div class="authcard">
+    <h1>하루 · 관찰</h1>
+    <p class="sub">하루앱과 같은 계정으로 로그인해요.</p>
+    <form id="authForm" method="post" action="#">
+      <input id="logEmail" name="username" type="email" placeholder="이메일" autocomplete="username">
+      <input id="logPw" name="password" type="password" placeholder="비밀번호" autocomplete="current-password">
+      <div class="row"><button id="logLoginBtn" type="submit">로그인</button></div>
+    </form>
+    <p id="authMsg"></p>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <div class="wrap">
+    <div class="brand">📝 관찰</div>
+    <p class="hint">지금 상태·감정·행동을 편하게 적어보세요</p>
+    <textarea id="obsIn" placeholder="예: 밤에 혼자 있어서 불안해서 유튜브만 봄" autofocus></textarea>
+    <p class="hintkey">Enter로 기록 · Shift+Enter로 줄바꿈</p>
+    <button id="obsBtn" type="button">기록</button>
+    <div class="recent">
+      <h2>최근 기록</h2>
+      <div id="recentList"></div>
+    </div>
+    <div class="footlink"><a href="index.html">‹ 하루앱으로</a></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><span id="toastMsg"></span></div>
+
+<script>
+(function(){
+  var SUPA_URL='https://mfgiesampazjzgfliuje.supabase.co';
+  var SUPA_KEY='sb_publishable_QBlLIrJ8coqH3I-Ij-Q7SA_OUB7KVwV';
+  var sb=window.supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'haru_session'}});
+
+  var authEl=document.getElementById('auth'),appEl=document.getElementById('app');
+  var state={uid:null,recent:[]};
+
+  function esc(s){return (s||'').replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function uid(){return 'o'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+  function pad(n){return (n<10?'0':'')+n;}
+  function timeLabel(iso){var d=new Date(iso);if(isNaN(d))return '';return (d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
+
+  var toast=document.getElementById('toast'),toastMsg=document.getElementById('toastMsg'),tHide;
+  function showToast(msg){toastMsg.textContent=msg;toast.classList.add('show');clearTimeout(tHide);tHide=setTimeout(function(){toast.classList.remove('show');},1500);}
+
+  // ===== 로그인(하루앱과 storageKey 공유 — 이미 로그인돼 있으면 바로 통과) =====
+  document.getElementById('authForm').addEventListener('submit',function(e){
+    e.preventDefault();
+    var c={email:document.getElementById('logEmail').value.trim(),password:document.getElementById('logPw').value};
+    var m=document.getElementById('authMsg');m.textContent='로그인 중…';
+    sb.auth.signInWithPassword(c).then(function(r){if(r.error){m.textContent='로그인 실패: '+r.error.message;}else{showApp();}});
+  });
+  sb.auth.getSession().then(function(r){if(r.data.session)showApp();else showAuth();});
+  function showAuth(){authEl.classList.remove('hidden');appEl.classList.add('hidden');}
+  function showApp(){
+    authEl.classList.add('hidden');appEl.classList.remove('hidden');
+    sb.auth.getUser().then(function(r){state.uid=r.data.user&&r.data.user.id;loadRecent();});
+    document.getElementById('obsIn').focus();
+  }
+
+  function loadRecent(){
+    sb.from('observations').select('content,occurred_at').order('occurred_at',{ascending:false}).limit(8).then(function(r){
+      state.recent=(r.data||[]);
+      renderRecent();
+    });
+  }
+  function renderRecent(){
+    var el=document.getElementById('recentList');
+    el.innerHTML=state.recent.length?state.recent.map(function(o){
+      return '<div class="recrow"><span class="rectime">'+timeLabel(o.occurred_at)+'</span><span class="rectext">'+esc(o.content)+'</span></div>';
+    }).join(''):'<p class="rectext" style="color:var(--faint)">아직 기록이 없어요</p>';
+  }
+
+  function addObs(){
+    var ta=document.getElementById('obsIn');
+    var content=ta.value.trim();
+    if(!content){showToast('내용을 입력해주세요');ta.focus();return;}
+    var row={id:uid(),owner:state.uid,occurred_at:new Date().toISOString(),content:content};
+    state.recent.unshift({content:row.content,occurred_at:row.occurred_at});
+    if(state.recent.length>8)state.recent.pop();
+    renderRecent();
+    ta.value='';
+    sb.from('observations').upsert(row).then(function(r){
+      if(r.error){showToast('저장 실패: '+r.error.message);}
+      else{showToast('기록했어요');}
+    });
+    ta.focus();
+  }
+  document.getElementById('obsBtn').addEventListener('click',addObs);
+  document.getElementById('obsIn').addEventListener('keydown',function(e){
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();addObs();}
+  });
+})();
+</script>
+</body>
+</html>

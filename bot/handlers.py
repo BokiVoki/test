@@ -17,6 +17,7 @@ from . import claude_client
 from . import figma_client
 from . import haru_app
 from . import archive_app
+from . import observations_app
 from . import webpush_notify
 from . import gcal
 from .mode_prompts import MODE_NAMES
@@ -188,6 +189,9 @@ async def help_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "**🌞 하루앱 체크인**\n"
         "매일 11:00 오늘 추천 + 마감 안내\n"
         "`추천`/`체크인` — 즉시 확인 · `마감`/`/deadlines` — 마감만\n\n"
+
+        "**📝 관찰일지**\n"
+        "`관찰 밤에 혼자 있어서 불안해서 유튜브만 봄` — 하루앱 관찰일지에 바로 기록\n\n"
 
         "**📱 인스타그램 팀**\n"
         "/designer · /writer · /igmanager\n\n"
@@ -1485,6 +1489,21 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(msg)
         except Exception as e:
             await update.message.reply_text(f"❌ 주머니 저장 실패: {e}")
+        return
+
+    # ── "관찰 ..." → 하루앱 관찰일지로 바로 저장 ──
+    # "관찰" 뒤 공백(또는 줄바꿈) 다음의 모든 내용을 그대로 하나의 관찰 기록으로 넣는다.
+    # 하루앱 관찰일지 탭(단일 content 칸)과 완전히 같은 표를 씀.
+    if text[:2] == "관찰" and len(text) > 2 and text[2] in (" ", "\n", "\t"):
+        obs_text = text[2:].strip()
+        if not obs_text:
+            await update.message.reply_text("📝 관찰할 내용을 '관찰' 뒤에 적어주세요. (예: 관찰 밤에 혼자 있어서 불안해서 유튜브만 봄)")
+            return
+        try:
+            observations_app.add_observation(obs_text)
+            await update.message.reply_text(f"📝 관찰일지에 기록했어요\n· {obs_text}")
+        except Exception as e:
+            await update.message.reply_text(f"❌ 관찰일지 저장 실패: {e}")
         return
 
     # ── "일정 ..."(앞, 캘린더만) / "... 구캘"(뒤, 캘린더만) / "... 구할"(뒤, 캘린더+할일) ──
