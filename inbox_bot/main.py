@@ -29,7 +29,7 @@ from telegram.ext import (
     ContextTypes,
 )
 
-from . import art_sync, capture, vault
+from . import archive_sync, art_sync, capture, memo_sync, vault
 
 # chat_id → {"path","content","title"} : 방금 저장한 노트 (한 줄 덧붙이기용)
 _last_note: dict[int, dict] = {}
@@ -407,6 +407,78 @@ async def _periodic_art_sync(context: ContextTypes.DEFAULT_TYPE):
         logger.warning(f"그림공부 자동 동기화 실패: {e}")
 
 
+async def _migrate_memos(update):
+    """'메모동기화' 명령: 하루앱 메모를 옵시디언 노트(HaruMemos/)로 즉시 미러링."""
+    if not memo_sync.is_configured():
+        await update.message.reply_text(
+            "⚠️ 메모 동기화 연결이 안 됐어요. Railway 인박스봇 서비스에 "
+            "SUPABASE_URL / SUPABASE_SERVICE_KEY / HARU_OWNER_ID 를 넣어주세요 "
+            "(일정봇에 쓰는 것과 같은 값)."
+        )
+        return
+    await update.message.reply_text("📝 메모를 옵시디언에 동기화할게요… 개수가 많으면 좀 걸려요.")
+    try:
+        n = await asyncio.to_thread(memo_sync.sync_memos)
+    except Exception as e:
+        await update.message.reply_text(f"❌ 동기화 실패: {e}")
+        return
+    if not n:
+        await update.message.reply_text("이미 최신이에요 — 바뀐 게 없어요 🙂")
+        return
+    await update.message.reply_text(
+        f"✅ 동기화 끝! 메모 노트 {n}개 갱신했어요(`HaruMemos/` 폴더).\n\n"
+        "_옵시디언에서 고친 내용은 하루앱에 다시 안 올라가요 — 하루앱이 원본이에요._"
+    )
+
+
+async def _migrate_archive(update):
+    """'아카이브동기화' 명령: 하루앱 콘텐츠 아카이브를 옵시디언 노트(Archive/)로 즉시 미러링."""
+    if not archive_sync.is_configured():
+        await update.message.reply_text(
+            "⚠️ 아카이브 동기화 연결이 안 됐어요. Railway 인박스봇 서비스에 "
+            "SUPABASE_URL / SUPABASE_SERVICE_KEY / HARU_OWNER_ID 를 넣어주세요 "
+            "(일정봇에 쓰는 것과 같은 값)."
+        )
+        return
+    await update.message.reply_text("📚 아카이브를 옵시디언에 동기화할게요… 개수가 많으면 몇 분 걸려요.")
+    try:
+        n = await asyncio.to_thread(archive_sync.sync_archive)
+    except Exception as e:
+        await update.message.reply_text(f"❌ 동기화 실패: {e}")
+        return
+    if not n:
+        await update.message.reply_text("이미 최신이에요 — 바뀐 게 없어요 🙂")
+        return
+    await update.message.reply_text(
+        f"✅ 동기화 끝! 아카이브 노트 {n}개 갱신했어요(`Archive/` 폴더).\n\n"
+        "_옵시디언에서 고친 내용은 하루앱에 다시 안 올라가요 — 하루앱이 원본이에요._"
+    )
+
+
+async def _periodic_memo_sync(context: ContextTypes.DEFAULT_TYPE):
+    """20분마다 조용히 자동 동기화(메모, 바뀐 게 있을 때만 커밋)."""
+    if not memo_sync.is_configured():
+        return
+    try:
+        n = await asyncio.to_thread(memo_sync.sync_memos)
+        if n:
+            logger.info(f"메모 자동 동기화: {n}개")
+    except Exception as e:
+        logger.warning(f"메모 자동 동기화 실패: {e}")
+
+
+async def _periodic_archive_sync(context: ContextTypes.DEFAULT_TYPE):
+    """20분마다 조용히 자동 동기화(아카이브, 바뀐 게 있을 때만 커밋)."""
+    if not archive_sync.is_configured():
+        return
+    try:
+        n = await asyncio.to_thread(archive_sync.sync_archive)
+        if n:
+            logger.info(f"아카이브 자동 동기화: {n}개")
+    except Exception as e:
+        logger.warning(f"아카이브 자동 동기화 실패: {e}")
+
+
 async def delete_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _authorized(update):
         return
@@ -519,6 +591,16 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ── '그림동기화' → 그림공부(하루앱)를 옵시디언에 즉시 동기화 ──
     if re.match(r"^그림\s*동기화$", text):
         await _migrate_art(update)
+        return
+
+    # ── '메모동기화' → 하루앱 메모를 옵시디언에 즉시 동기화 ──
+    if re.match(r"^메모\s*동기화$", text):
+        await _migrate_memos(update)
+        return
+
+    # ── '아카이브동기화' → 하루앱 콘텐츠 아카이브를 옵시디언에 즉시 동기화 ──
+    if re.match(r"^아카이브\s*동기화$", text):
+        await _migrate_archive(update)
         return
 
     # ── '작가공부 가져오기' → 옛 볼트 '작가 공부' 폴더를 하루앱 art_artists로 1회 가져오기 ──
@@ -1000,6 +1082,8 @@ def main():
 
     if app.job_queue:
         app.job_queue.run_repeating(_periodic_art_sync, interval=1200, first=60)  # 20분마다 그림공부 자동 동기화
+        app.job_queue.run_repeating(_periodic_memo_sync, interval=1200, first=75)  # 20분마다 메모 자동 동기화
+        app.job_queue.run_repeating(_periodic_archive_sync, interval=1200, first=90)  # 20분마다 아카이브 자동 동기화
 
     logger.info("인박스 봇 시작. 폴링 중...")
     app.run_polling(drop_pending_updates=True)

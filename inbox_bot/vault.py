@@ -8,6 +8,7 @@
 - VAULT_BRANCH : 기본 "main"
 """
 import base64
+import hashlib
 import logging
 import os
 import re
@@ -211,3 +212,82 @@ def _recency_key(name: str) -> str:
 def list_inbox(prefix: str = "") -> list[str]:
     """Inbox 폴더의 파일명 목록. prefix로 필터."""
     return list_folder("Inbox", prefix)
+
+
+# ── 대량 미러링용 배치 커밋(메모·아카이브처럼 노트 수가 많은 동기화에 사용) ──
+# 노트 하나씩 write_note()로 올리면 파일마다 커밋이 하나씩 생겨서(아트싱크 패턴)
+# 수백 개 단위에서는 커밋 히스토리가 지저분해지고 요청 수도 2배가 됨.
+# Git Data API(blob→tree→commit→ref)로 바뀐 파일 전부를 한 커밋에 모아 올린다.
+
+def blob_sha(content: str) -> str:
+    """git blob sha1을 로컬에서 계산 — 서버에 내용을 안 올려도 이미 같은지 비교 가능.
+    existing_shas()가 돌려주는 GitHub 트리의 sha와 그대로 비교하면 됨."""
+    data = content.encode("utf-8")
+    header = f"blob {len(data)}\0".encode("utf-8")
+    return hashlib.sha1(header + data).hexdigest()
+
+
+def existing_shas(folder: str) -> dict:
+    """그 폴더 바로 아래 .md 파일들의 {파일명: blob sha}. list_dir() 재사용 —
+    각 항목의 'sha'가 이미 git blob sha라 내용을 따로 안 받아와도 blob_sha()와 비교 가능."""
+    out = {}
+    for item in list_dir(folder):
+        if item.get("type") == "file" and item.get("name", "").endswith(".md"):
+            out[item["name"]] = item.get("sha", "")
+    return out
+
+
+def write_notes_batch(files: dict, commit_msg: str = "") -> str | None:
+    """여러 마크다운 파일을 한 커밋으로 올린다(Git Data API: blob들→tree→commit→ref).
+    files={경로: 내용}. 비어있으면 아무 요청도 안 하고 None.
+    반환: 새 커밋 sha(성공 시) / None(파일 없음)."""
+    if not files:
+        return None
+    repo, branch = _repo(), _branch()
+
+    r = requests.get(f"{_API}/repos/{repo}/git/ref/heads/{branch}", headers=_headers(), timeout=15)
+    if r.status_code != 200:
+        raise RuntimeError(f"브랜치 조회 실패 ({r.status_code}): {r.text[:200]}")
+    base_commit_sha = r.json()["object"]["sha"]
+
+    rc = requests.get(f"{_API}/repos/{repo}/git/commits/{base_commit_sha}", headers=_headers(), timeout=15)
+    if rc.status_code != 200:
+        raise RuntimeError(f"base commit 조회 실패 ({rc.status_code}): {rc.text[:200]}")
+    base_tree_sha = rc.json()["tree"]["sha"]
+
+    tree_items = []
+    for path, content in files.items():
+        rb = requests.post(
+            f"{_API}/repos/{repo}/git/blobs", headers=_headers(),
+            json={"content": content, "encoding": "utf-8"}, timeout=20,
+        )
+        if rb.status_code not in (200, 201):
+            raise RuntimeError(f"blob 생성 실패({path}): {rb.status_code} {rb.text[:200]}")
+        tree_items.append({"path": path, "mode": "100644", "type": "blob", "sha": rb.json()["sha"]})
+
+    rt = requests.post(
+        f"{_API}/repos/{repo}/git/trees", headers=_headers(),
+        json={"base_tree": base_tree_sha, "tree": tree_items}, timeout=30,
+    )
+    if rt.status_code not in (200, 201):
+        raise RuntimeError(f"tree 생성 실패: {rt.status_code} {rt.text[:200]}")
+    new_tree_sha = rt.json()["sha"]
+
+    rcm = requests.post(
+        f"{_API}/repos/{repo}/git/commits", headers=_headers(),
+        json={
+            "message": commit_msg or f"batch sync: {len(files)} files",
+            "tree": new_tree_sha, "parents": [base_commit_sha],
+        }, timeout=20,
+    )
+    if rcm.status_code not in (200, 201):
+        raise RuntimeError(f"commit 생성 실패: {rcm.status_code} {rcm.text[:200]}")
+    new_commit_sha = rcm.json()["sha"]
+
+    rr = requests.patch(
+        f"{_API}/repos/{repo}/git/refs/heads/{branch}", headers=_headers(),
+        json={"sha": new_commit_sha}, timeout=15,
+    )
+    if rr.status_code not in (200, 201):
+        raise RuntimeError(f"ref 업데이트 실패: {rr.status_code} {rr.text[:200]}")
+    return new_commit_sha
