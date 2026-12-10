@@ -12,6 +12,7 @@ import hashlib
 import logging
 import os
 import re
+import time
 
 import requests
 
@@ -237,6 +238,26 @@ def existing_shas(folder: str) -> dict:
     return out
 
 
+def _post_with_retry(url: str, json_body: dict, timeout: int, max_retries: int = 4):
+    """GitHub 보조 속도제한(secondary rate limit, 403/429) 대응 — 잠깐 쉬었다 재시도.
+    write_notes_batch가 blob을 수백 개 연달아 올릴 때 꼭 필요함 — 메모 65개는 괜찮았지만
+    아카이브 534개에서 실제로 중간에 막혀 커밋 자체가 하나도 안 생겼던 장애(2026-12-11)를
+    겪고 추가함. 성공(2xx)이거나 403/429가 아닌 실패(그 자리에서 바로 에러로 보여줘야 함)면
+    즉시 반환, 403/429면 Retry-After(있으면 그 초만큼, 없으면 1→2→4→8초)만큼 쉬고 재시도."""
+    delay = 1.0
+    resp = None
+    for attempt in range(max_retries):
+        resp = requests.post(url, headers=_headers(), json=json_body, timeout=timeout)
+        if resp.status_code not in (403, 429):
+            return resp
+        if attempt == max_retries - 1:
+            return resp
+        wait = resp.headers.get("Retry-After")
+        time.sleep(float(wait) if wait else delay)
+        delay *= 2
+    return resp
+
+
 def write_notes_batch(files: dict, commit_msg: str = "") -> str | None:
     """여러 마크다운 파일을 한 커밋으로 올린다(Git Data API: blob들→tree→commit→ref).
     files={경로: 내용}. 비어있으면 아무 요청도 안 하고 None.
@@ -257,13 +278,14 @@ def write_notes_batch(files: dict, commit_msg: str = "") -> str | None:
 
     tree_items = []
     for path, content in files.items():
-        rb = requests.post(
-            f"{_API}/repos/{repo}/git/blobs", headers=_headers(),
-            json={"content": content, "encoding": "utf-8"}, timeout=20,
+        rb = _post_with_retry(
+            f"{_API}/repos/{repo}/git/blobs",
+            {"content": content, "encoding": "utf-8"}, timeout=20,
         )
         if rb.status_code not in (200, 201):
             raise RuntimeError(f"blob 생성 실패({path}): {rb.status_code} {rb.text[:200]}")
         tree_items.append({"path": path, "mode": "100644", "type": "blob", "sha": rb.json()["sha"]})
+        time.sleep(0.12)  # GitHub 보조 속도제한 예방 — 연속 요청 사이 살짝 쉼
 
     rt = requests.post(
         f"{_API}/repos/{repo}/git/trees", headers=_headers(),
