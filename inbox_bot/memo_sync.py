@@ -12,6 +12,12 @@
     옵시디언 그래프에서도 메모끼리 실제로 연결되어 보이게 함(이게 이번 기능의 핵심 포인트).
     프로젝트/할일 멘션은 옵시디언에 대응하는 노트가 없어서 굵은 글씨로만 남김.
 
+폴더 허브(2026-12-11): 멘션은 실제론 65개 중 몇 개뿐이라(대부분 메모가 서로 멘션
+안 함) 메모끼리도 그래프에서 거의 다 점으로 떨어져 보인다는 제보를 받고, 메모의
+`folder`(하루앱 메모 탭의 업무/개인 분류)를 `관련: [[업무]]`/`관련: [[개인]]` 허브
+링크로도 묶음 — 아카이브와 같은 `Hubs/` 허브 체계를 그대로 재사용(캡처봇이 이미
+만든 허브와 이름이 겹치면 그 파일을 같이 씀). 폴더가 비어있으면 '미분류' 허브로 묶음.
+
 노트가 많아서(메모 수십~수백 개) 하나씩 write_note()로 올리면 파일마다 커밋이
 하나씩 생기므로(art_sync 패턴), 바뀐 노트들만 모아 vault.write_notes_batch()로
 한 커밋에 올린다 — 바뀐 게 없으면 아무 커밋도 안 함(blob_sha 로컬 비교).
@@ -170,6 +176,10 @@ def _basename(m: dict) -> str:
     return f"{capture._slugify(title)} {suffix}".strip()
 
 
+def _folder_hub(m: dict) -> str:
+    return (m.get("folder") or "").strip() or "미분류"
+
+
 def _memo_note(m: dict, basenames_by_id: dict) -> str:
     folder = (m.get("folder") or "").strip()
     lines = [
@@ -185,12 +195,16 @@ def _memo_note(m: dict, basenames_by_id: dict) -> str:
         lines.append("")
     lines.append(_memo_body_md(m, basenames_by_id))
     lines.append("")
+    hub = _folder_hub(m)
+    if vault.safe_hub_name(hub):
+        lines.append(f"관련: [[{hub}]]")
+        lines.append("")
     return "\n".join(lines)
 
 
-def sync_memos() -> int:
-    """하루앱 메모를 옵시디언 노트로 미러링. 바뀐 노트가 있으면 한 커밋으로 올림.
-    반환: 이번에 갱신한 노트 수."""
+def sync_memos() -> tuple:
+    """하루앱 메모를 옵시디언 노트로 미러링(폴더 허브 링크 포함).
+    바뀐 노트+새 허브가 있으면 한 커밋으로 올림. 반환: (갱신한 노트 수, 새로 만든 허브 수)."""
     if not is_configured():
         raise RuntimeError(
             "메모 동기화 연결이 안 됐어요. Railway(인박스봇)에 "
@@ -201,12 +215,25 @@ def sync_memos() -> int:
     existing = vault.existing_shas(FOLDER)
 
     changed = {}
+    used_hubs = set()
     for m in memos:
+        hub = _folder_hub(m)
+        if vault.safe_hub_name(hub):
+            used_hubs.add(hub)
         fname = _basename(m) + ".md"
         content = _memo_note(m, basenames_by_id)
         if existing.get(fname) != vault.blob_sha(content):
             changed[f"{FOLDER}/{fname}"] = content
 
+    existing_hubs = vault.existing_shas("Hubs")
+    new_hubs = sorted(h for h in used_hubs if f"{h}.md" not in existing_hubs)
+    for h in new_hubs:
+        changed[f"Hubs/{h}.md"] = vault.hub_note_content(h)
+
     if changed:
-        vault.write_notes_batch(changed, commit_msg=f"memo sync: {len(changed)}개")
-    return len(changed)
+        vault.write_notes_batch(
+            changed,
+            commit_msg=f"memo sync: {len(memos)}개 점검, 허브 {len(new_hubs)}개 추가",
+        )
+    n_notes = len(changed) - len(new_hubs)
+    return n_notes, len(new_hubs)

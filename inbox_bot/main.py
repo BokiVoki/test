@@ -418,15 +418,16 @@ async def _migrate_memos(update):
         return
     await update.message.reply_text("📝 메모를 옵시디언에 동기화할게요… 개수가 많으면 좀 걸려요.")
     try:
-        n = await asyncio.to_thread(memo_sync.sync_memos)
+        n_notes, n_hubs = await asyncio.to_thread(memo_sync.sync_memos)
     except Exception as e:
         await update.message.reply_text(f"❌ 동기화 실패: {e}")
         return
-    if not n:
+    if not n_notes and not n_hubs:
         await update.message.reply_text("이미 최신이에요 — 바뀐 게 없어요 🙂")
         return
+    hub_line = f" · 허브 {n_hubs}개 새로 만듦" if n_hubs else ""
     await update.message.reply_text(
-        f"✅ 동기화 끝! 메모 노트 {n}개 갱신했어요(`HaruMemos/` 폴더).\n\n"
+        f"✅ 동기화 끝! 메모 노트 {n_notes}개 갱신{hub_line}했어요(`HaruMemos/` 폴더).\n\n"
         "_옵시디언에서 고친 내용은 하루앱에 다시 안 올라가요 — 하루앱이 원본이에요._"
     )
 
@@ -442,15 +443,16 @@ async def _migrate_archive(update):
         return
     await update.message.reply_text("📚 아카이브를 옵시디언에 동기화할게요… 개수가 많으면 몇 분 걸려요.")
     try:
-        n = await asyncio.to_thread(archive_sync.sync_archive)
+        n_notes, n_hubs = await asyncio.to_thread(archive_sync.sync_archive)
     except Exception as e:
         await update.message.reply_text(f"❌ 동기화 실패: {e}")
         return
-    if not n:
+    if not n_notes and not n_hubs:
         await update.message.reply_text("이미 최신이에요 — 바뀐 게 없어요 🙂")
         return
+    hub_line = f" · 허브 {n_hubs}개 새로 만듦" if n_hubs else ""
     await update.message.reply_text(
-        f"✅ 동기화 끝! 아카이브 노트 {n}개 갱신했어요(`Archive/` 폴더).\n\n"
+        f"✅ 동기화 끝! 아카이브 노트 {n_notes}개 갱신{hub_line}했어요(`Archive/` 폴더).\n\n"
         "_옵시디언에서 고친 내용은 하루앱에 다시 안 올라가요 — 하루앱이 원본이에요._"
     )
 
@@ -460,9 +462,9 @@ async def _periodic_memo_sync(context: ContextTypes.DEFAULT_TYPE):
     if not memo_sync.is_configured():
         return
     try:
-        n = await asyncio.to_thread(memo_sync.sync_memos)
-        if n:
-            logger.info(f"메모 자동 동기화: {n}개")
+        n_notes, n_hubs = await asyncio.to_thread(memo_sync.sync_memos)
+        if n_notes or n_hubs:
+            logger.info(f"메모 자동 동기화: 노트 {n_notes}개 · 허브 {n_hubs}개")
     except Exception as e:
         logger.warning(f"메모 자동 동기화 실패: {e}")
 
@@ -472,9 +474,9 @@ async def _periodic_archive_sync(context: ContextTypes.DEFAULT_TYPE):
     if not archive_sync.is_configured():
         return
     try:
-        n = await asyncio.to_thread(archive_sync.sync_archive)
-        if n:
-            logger.info(f"아카이브 자동 동기화: {n}개")
+        n_notes, n_hubs = await asyncio.to_thread(archive_sync.sync_archive)
+        if n_notes or n_hubs:
+            logger.info(f"아카이브 자동 동기화: 노트 {n_notes}개 · 허브 {n_hubs}개")
     except Exception as e:
         logger.warning(f"아카이브 자동 동기화 실패: {e}")
 

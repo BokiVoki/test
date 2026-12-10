@@ -228,6 +228,22 @@ def blob_sha(content: str) -> str:
     return hashlib.sha1(header + data).hexdigest()
 
 
+_HUB_BAD_CHARS = '\\/:*?"<>|'
+
+
+def safe_hub_name(hub: str) -> bool:
+    """파일명으로 못 쓰는 문자가 섞인 허브 이름은 거름(캡처봇 _ensure_hub_notes와 같은 기준)."""
+    return bool(hub) and not any(c in hub for c in _HUB_BAD_CHARS)
+
+
+def hub_note_content(hub: str) -> str:
+    """허브 노트 본문 — 캡처봇(main.py _ensure_hub_notes)이 만드는 것과 완전히 같은 형식.
+    메모/아카이브 동기화도 이 템플릿을 그대로 써서 같은 이름이면 같은 Hubs/ 파일을 공유하게 함
+    (예: 아카이브의 '영화' 허브가 캡처봇이 이미 만들어둔 Hubs/영화.md와 자연히 합쳐짐)."""
+    return (f"---\ntype: hub\ntags: [허브]\n---\n\n# {hub}\n\n"
+            f"_이 주제로 묶인 노트들의 허브._\n")
+
+
 def existing_shas(folder: str) -> dict:
     """그 폴더 바로 아래 .md 파일들의 {파일명: blob sha}. list_dir() 재사용 —
     각 항목의 'sha'가 이미 git blob sha라 내용을 따로 안 받아와도 blob_sha()와 비교 가능."""
