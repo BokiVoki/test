@@ -197,6 +197,13 @@
   }
   .compare-table select, .blend-table select{border:0;border-radius:0;background:transparent;padding:4px 5px;height:27px;}
   .compare-table select:focus, .blend-table select:focus{outline:none;background:#F4EFDF;box-shadow:inset 0 0 0 1px var(--seal);}
+  .ingsearch-wrap{position:relative;}
+  .ingsearch-inp{width:100%;border:0;border-radius:0;background:transparent;padding:4px 7px;height:27px;font-family:'Noto Sans KR',sans-serif;font-size:12.5px;color:var(--ink);}
+  .ingsearch-inp:focus{outline:none;background:#F4EFDF;box-shadow:inset 0 0 0 1px var(--seal);}
+  .ingsearch-pop{position:absolute;left:0;top:100%;z-index:20;min-width:230px;max-width:360px;max-height:260px;overflow-y:auto;background:var(--paper);border:1px solid var(--seal);border-radius:3px;box-shadow:0 4px 12px var(--paper-shadow);}
+  .ingsearch-item{padding:7px 10px;font-size:12px;cursor:pointer;white-space:nowrap;}
+  .ingsearch-item:hover, .ingsearch-item.hi{background:var(--paper-deep);}
+  .ingsearch-empty{padding:7px 10px;font-size:12px;color:var(--ink-soft);}
   .compare-table .readonly-cell, .blend-table .readonly-cell{padding:4px 7px;text-align:right;}
   .compare-table td.numcell, .blend-table td.numcell{text-align:right;}
   .compare-table td.numcell input, .blend-table td.numcell input{text-align:right;}
@@ -1887,23 +1894,49 @@ function menuVolumeLabel(menu){
   return parts.length ? '총 '+parts.join(' + ') : '';
 }
 
+// 재료 검색 콤보박스 — 메뉴단가 재료가 (메뉴단가 재료표 + 구매처 비교표 차 품목까지 합쳐)
+// 너무 많아져서, select 드롭다운 대신 타이핑해서 거르는 검색창으로 교체(2026-12-12).
+// /aroma(향료노트) 레시피 탭의 재료 검색 콤보박스와 같은 패턴 — 선택은 click이 아니라
+// mousedown에서 확정(click보다 먼저 일어나는 input의 blur가 팝업을 먼저 닫아버려서
+// 옵션을 못 짚는 문제를 피함).
+function ingNorm(s){ return (s||'').toLowerCase().replace(/\s+/g,''); }
+function buildIngOptions(){
+  return menuIngRows.map(r=>({id:r.id, label:r.name+' · '+r.vendor+' ('+fmt(packUnitPrice(r),2)+'원/'+(r.unit||'단위')+')', search:ingNorm(r.name+' '+r.vendor)}))
+    .concat(compareRows.map(r=>({id:'cmp:'+rowKey(r), label:'🍵 '+r.name+' · '+r.vendor+' ('+fmt((parseFloat(r.pricePerKg)||0)/1000,2)+'원/g)', search:ingNorm(r.name+' '+r.vendor)})));
+}
+function ingSearchPopupHtml(query){
+  const q = ingNorm(query);
+  const all = buildIngOptions();
+  const list = q ? all.filter(o=>o.search.indexOf(q)>-1) : all;
+  if(!list.length) return '<div class="ingsearch-pop"><div class="ingsearch-empty">일치하는 재료가 없어요</div></div>';
+  return '<div class="ingsearch-pop">' + list.slice(0,60).map(o=>'<div class="ingsearch-item" data-ingid="'+escapeHtml(o.id)+'" data-inglabel="'+escapeHtml(o.label)+'">'+escapeHtml(o.label)+'</div>').join('') + '</div>';
+}
+function showIngPopup(inp){
+  const wrap = inp.closest('.ingsearch-wrap');
+  if(!wrap) return;
+  const old = wrap.querySelector('.ingsearch-pop');
+  if(old) old.remove();
+  wrap.insertAdjacentHTML('beforeend', ingSearchPopupHtml(inp.value));
+}
+function hideIngPopup(inp){
+  const wrap = inp && inp.closest('.ingsearch-wrap');
+  const pop = wrap && wrap.querySelector('.ingsearch-pop');
+  if(pop) pop.remove();
+}
+
 function renderMenuItems(){
   const box = $('menuItemsBody');
-  const ingOptions = menuIngRows.map(r=>({id:r.id, label:r.name+' · '+r.vendor+' ('+fmt(packUnitPrice(r),2)+'원/'+(r.unit||'단위')+')'}))
-    .concat(compareRows.map(r=>({id:'cmp:'+rowKey(r), label:'🍵 '+r.name+' · '+r.vendor+' ('+fmt((parseFloat(r.pricePerKg)||0)/1000,2)+'원/g)'})));
-
   box.innerHTML = menuItems.map((menu, mi)=>{
     const servings = parseFloat(menu.servings) || 1;
     const lossMult = lossMultiplier(menu);
     const rows = (menu.items||[]).map((it, ii)=>{
-      const opts = '<option value="">재료 선택</option>' +
-        ingOptions.map(o=>'<option value="'+o.id+'"'+(o.id===it.ingId?' selected':'')+'>'+escapeHtml(o.label)+'</option>').join('');
       const ing = resolveIngredient(it.ingId);
+      const dispLabel = ing ? ing.name+' · '+(ing.vendor||'') : '';
       const unit = ing ? ing.unitPrice : 0;
       const qty = parseFloat(it.qty)||0;
       const subtotal = unit * qty * lossMult;
       return '<tr>' +
-        '<td><select data-set="'+mi+'" data-item="'+ii+'" data-field="ingId">'+opts+'</select></td>' +
+        '<td><div class="ingsearch-wrap"><input type="text" class="ingsearch-inp" data-set="'+mi+'" data-item="'+ii+'" value="'+escapeHtml(dispLabel)+'" placeholder="재료 검색..." autocomplete="off"></div></td>' +
         '<td class="numcell"><input type="number" data-set="'+mi+'" data-item="'+ii+'" data-field="qty" value="'+qty+'" min="0" step="0.1" style="width:60px;"> <span style="font-size:11px;color:var(--ink-soft);">'+escapeHtml(ing?ing.unit||'':'')+'</span></td>' +
         '<td class="readonly-cell cell-totalqty">'+(servings>1 ? fmt(qty*servings*lossMult,2)+escapeHtml(ing?ing.unit||'':'') : '—')+'</td>' +
         '<td class="readonly-cell cell-subtotal">'+fmt(subtotal,0)+'원</td>' +
@@ -1950,6 +1983,51 @@ $('menuItemsBody').addEventListener('change', (e)=>{
   clearTimeout(menuItemSaveTimer);
   saveMenuItems();
 });
+// 재료 검색 콤보박스 — focusin(전체 목록)/input(타이핑 필터)/mousedown(선택 확정)/focusout(되돌림)
+$('menuItemsBody').addEventListener('focusin', (e)=>{
+  if(!e.target.matches('.ingsearch-inp')) return;
+  showIngPopup(e.target);
+});
+$('menuItemsBody').addEventListener('input', (e)=>{
+  if(!e.target.matches('.ingsearch-inp')) return;
+  showIngPopup(e.target);
+});
+$('menuItemsBody').addEventListener('keydown', (e)=>{
+  if(!e.target.matches('.ingsearch-inp') || e.key !== 'Enter') return;
+  e.preventDefault();
+  const wrap = e.target.closest('.ingsearch-wrap');
+  const first = wrap && wrap.querySelector('.ingsearch-item');
+  if(first) commitIngSelect(e.target, first.getAttribute('data-ingid'));
+});
+$('menuItemsBody').addEventListener('mousedown', (e)=>{
+  const item = e.target.closest('.ingsearch-item');
+  if(!item) return;
+  e.preventDefault();
+  const wrap = item.closest('.ingsearch-wrap');
+  const inp = wrap && wrap.querySelector('.ingsearch-inp');
+  if(inp) commitIngSelect(inp, item.getAttribute('data-ingid'));
+});
+$('menuItemsBody').addEventListener('focusout', (e)=>{
+  if(!e.target.matches('.ingsearch-inp')) return;
+  const inp = e.target;
+  setTimeout(()=>{
+    hideIngPopup(inp);
+    const mi = parseInt(inp.getAttribute('data-set'));
+    const ii = parseInt(inp.getAttribute('data-item'));
+    const it = menuItems[mi] && menuItems[mi].items && menuItems[mi].items[ii];
+    if(!it) return;
+    const ing = resolveIngredient(it.ingId);
+    inp.value = ing ? ing.name+' · '+(ing.vendor||'') : '';
+  }, 0);
+});
+function commitIngSelect(inp, id){
+  const mi = parseInt(inp.getAttribute('data-set'));
+  const ii = parseInt(inp.getAttribute('data-item'));
+  if(!menuItems[mi] || !menuItems[mi].items || !menuItems[mi].items[ii]) return;
+  menuItems[mi].items[ii].ingId = id || '';
+  renderMenuItems();
+  scheduleMenuItemSave();
+}
 $('menuItemsBody').addEventListener('click', (e)=>{
   const btn = e.target.closest('[data-act]');
   if(!btn) return;
