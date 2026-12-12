@@ -1799,12 +1799,37 @@ async function loadMenuIngRows(){
   renderMenuIngTable();
 }
 
-// 메뉴 하나의 원가 — 다과 상(computeSetCost)과 같은 방식(재료별 단위당 단가 × 사용량의 합)
+// 메뉴 재료는 메뉴단가 재료표(menuIngRows)뿐 아니라 구매처 비교표의 차 품목(compareRows)도
+// 고를 수 있게 함(2026-12-12) — 블렌딩 구성표(blendRows.vendorKey)가 이미 쓰는 "차 품목을
+// id로 참조" 패턴을 그대로 재사용. 차 품목은 id에 'cmp:' 접두어를 붙여 menuIngRows의 id와
+// 안 겹치게 하고, kg당 단가를 g당 단가로 환산(차 메뉴 사용량은 보통 g 단위라서).
+function resolveIngredient(ingId){
+  if(!ingId) return null;
+  if(String(ingId).indexOf('cmp:') === 0){
+    const row = compareRows.find(r=>'cmp:'+rowKey(r)===ingId);
+    if(!row) return null;
+    return {id:ingId, name:row.name, vendor:row.vendor, unit:'g', unitPrice:(parseFloat(row.pricePerKg)||0)/1000};
+  }
+  const row = menuIngRows.find(r=>r.id===ingId);
+  if(!row) return null;
+  return {id:ingId, name:row.name, vendor:row.vendor, unit:row.unit||'단위', unitPrice:packUnitPrice(row)};
+}
+
+// 로스율 반영 — 운영설정 탭의 "로스율(%)"(jamwon-loss, 블렌딩 찻잎량 계산에 이미 쓰던
+// `(1 + loss/100)` 배율 그대로)과 같은 공식을 메뉴단가에도 적용(2026-12-12). 메뉴마다
+// 로스 정도가 다를 수 있어(찻잎 로스 vs 시럽 로스 등) 운영설정 전역값이 아니라 메뉴별로
+// 따로 입력받되, 기본값은 그 운영설정 기본값(8%)과 같게 둠.
+function lossMultiplier(menu){
+  return 1 + (parseFloat(menu.lossRate)||0) / 100;
+}
+
+// 메뉴 하나의 원가(1인분, 로스 포함) — 다과 상(computeSetCost)과 같은 방식(재료별 단위당
+// 단가 × 사용량의 합)에 로스 배율을 곱함.
 function computeMenuCost(menu){
+  const lossMult = lossMultiplier(menu);
   return (menu.items||[]).reduce((sum,it)=>{
-    const ing = menuIngRows.find(r=>r.id===it.ingId);
-    const unit = ing ? packUnitPrice(ing) : 0;
-    return sum + unit * (parseFloat(it.qty)||0);
+    const ing = resolveIngredient(it.ingId);
+    return sum + (ing?ing.unitPrice:0) * (parseFloat(it.qty)||0) * lossMult;
   }, 0);
 }
 
@@ -1812,13 +1837,17 @@ function updateMenuItemCard(box, mi){
   const card = box.querySelector('.snackset-card[data-set-card="'+mi+'"]');
   if(!card) return;
   const menu = menuItems[mi];
+  const servings = parseFloat(menu.servings) || 1;
+  const lossMult = lossMultiplier(menu);
   card.querySelectorAll('tbody tr').forEach((tr, ii)=>{
     const it = (menu.items||[])[ii]; if(!it) return;
-    const ing = menuIngRows.find(r=>r.id===it.ingId);
-    const unit = ing ? packUnitPrice(ing) : 0;
-    const subtotal = unit * (parseFloat(it.qty)||0);
-    const cell = tr.querySelector('.readonly-cell');
-    if(cell) cell.textContent = fmt(subtotal,0)+'원';
+    const ing = resolveIngredient(it.ingId);
+    const qty = parseFloat(it.qty)||0;
+    const subtotal = (ing?ing.unitPrice:0) * qty * lossMult;
+    const totalQtyCell = tr.querySelector('.cell-totalqty');
+    if(totalQtyCell) totalQtyCell.textContent = servings>1 ? fmt(qty*servings*lossMult,2)+(ing?ing.unit||'':'') : '—';
+    const subtotalCell = tr.querySelector('.cell-subtotal');
+    if(subtotalCell) subtotalCell.textContent = fmt(subtotal,0)+'원';
   });
   const costWrap = card.querySelector('.menu-cost-wrap');
   if(costWrap) costWrap.innerHTML = menuCostHtml(menu);
@@ -1827,15 +1856,20 @@ function updateMenuItemCard(box, mi){
 }
 
 function menuCostHtml(menu){
-  const cost = computeMenuCost(menu);
+  const cost = computeMenuCost(menu); // 이미 로스 반영된 1인분 원가
   const sp = parseFloat(menu.sellingPrice) || 0;
+  const servings = parseFloat(menu.servings) || 1;
+  const lossRate = parseFloat(menu.lossRate) || 0;
   let marginHtml = '';
   if(sp > 0){
     const margin = sp - cost;
     const marginRate = margin / sp * 100;
     marginHtml = ' · 마진 <b style="color:'+(margin>=0?'var(--green-tea)':'var(--warn)')+'">'+fmt(margin,0)+'원 ('+fmt(marginRate,1)+'%)</b>';
   }
-  return '원가 <b>'+fmt(cost,0)+'원</b>'+marginHtml;
+  const label = servings > 1 ? '원가(1인분)' : '원가';
+  const lossNote = lossRate > 0 ? ' · 로스 '+fmt(lossRate,0)+'% 포함' : '';
+  const batchHtml = servings > 1 ? ' · <b>'+fmt(servings,0)+'인분 총 원가 '+fmt(cost*servings,0)+'원</b>' : '';
+  return label+' <b>'+fmt(cost,0)+'원</b>'+lossNote+marginHtml+batchHtml;
 }
 
 // 메뉴 하나의 총 용량 — 재료 단위가 다 같으면 "45ml"처럼 한 번에, 단위가 섞여있으면
@@ -1844,7 +1878,7 @@ function menuCostHtml(menu){
 function menuVolumeLabel(menu){
   const totals = {};
   (menu.items||[]).forEach(it=>{
-    const ing = menuIngRows.find(r=>r.id===it.ingId);
+    const ing = resolveIngredient(it.ingId);
     if(!ing) return;
     const u = ing.unit || '단위';
     totals[u] = (totals[u]||0) + (parseFloat(it.qty)||0);
@@ -1855,32 +1889,39 @@ function menuVolumeLabel(menu){
 
 function renderMenuItems(){
   const box = $('menuItemsBody');
-  const ingOptions = menuIngRows.map(r=>({id:r.id, label:r.name+' · '+r.vendor+' ('+fmt(packUnitPrice(r),2)+'원/'+(r.unit||'단위')+')'}));
+  const ingOptions = menuIngRows.map(r=>({id:r.id, label:r.name+' · '+r.vendor+' ('+fmt(packUnitPrice(r),2)+'원/'+(r.unit||'단위')+')'}))
+    .concat(compareRows.map(r=>({id:'cmp:'+rowKey(r), label:'🍵 '+r.name+' · '+r.vendor+' ('+fmt((parseFloat(r.pricePerKg)||0)/1000,2)+'원/g)'})));
 
   box.innerHTML = menuItems.map((menu, mi)=>{
+    const servings = parseFloat(menu.servings) || 1;
+    const lossMult = lossMultiplier(menu);
     const rows = (menu.items||[]).map((it, ii)=>{
       const opts = '<option value="">재료 선택</option>' +
         ingOptions.map(o=>'<option value="'+o.id+'"'+(o.id===it.ingId?' selected':'')+'>'+escapeHtml(o.label)+'</option>').join('');
-      const ing = menuIngRows.find(r=>r.id===it.ingId);
-      const unit = ing ? packUnitPrice(ing) : 0;
-      const subtotal = unit * (parseFloat(it.qty)||0);
+      const ing = resolveIngredient(it.ingId);
+      const unit = ing ? ing.unitPrice : 0;
+      const qty = parseFloat(it.qty)||0;
+      const subtotal = unit * qty * lossMult;
       return '<tr>' +
         '<td><select data-set="'+mi+'" data-item="'+ii+'" data-field="ingId">'+opts+'</select></td>' +
-        '<td class="numcell"><input type="number" data-set="'+mi+'" data-item="'+ii+'" data-field="qty" value="'+(parseFloat(it.qty)||0)+'" min="0" step="0.1" style="width:60px;"> <span style="font-size:11px;color:var(--ink-soft);">'+escapeHtml(ing?ing.unit||'':'')+'</span></td>' +
-        '<td class="readonly-cell">'+fmt(subtotal,0)+'원</td>' +
+        '<td class="numcell"><input type="number" data-set="'+mi+'" data-item="'+ii+'" data-field="qty" value="'+qty+'" min="0" step="0.1" style="width:60px;"> <span style="font-size:11px;color:var(--ink-soft);">'+escapeHtml(ing?ing.unit||'':'')+'</span></td>' +
+        '<td class="readonly-cell cell-totalqty">'+(servings>1 ? fmt(qty*servings*lossMult,2)+escapeHtml(ing?ing.unit||'':'') : '—')+'</td>' +
+        '<td class="readonly-cell cell-subtotal">'+fmt(subtotal,0)+'원</td>' +
         '<td><button class="del-btn" data-act="delitem" data-set="'+mi+'" data-item="'+ii+'">✕</button></td>' +
       '</tr>';
     }).join('');
     return '<div class="snackset-card" data-set-card="'+mi+'">' +
       '<div class="snackset-head">' +
         '<input type="text" class="snackset-name" data-set="'+mi+'" data-field="name" value="'+escapeHtml(menu.name||'')+'" placeholder="메뉴 이름 (예: 복숭아 아이스티)">' +
+        '<span style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--ink-soft);white-space:nowrap;">인분<input type="number" data-set="'+mi+'" data-field="servings" value="'+servings+'" min="1" step="1" style="width:48px;padding:4px 6px;border:1px solid var(--rule);border-radius:3px;"></span>' +
+        '<span style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--ink-soft);white-space:nowrap;">로스율%<input type="number" data-set="'+mi+'" data-field="lossRate" value="'+(parseFloat(menu.lossRate)||0)+'" min="0" step="1" style="width:48px;padding:4px 6px;border:1px solid var(--rule);border-radius:3px;"></span>' +
         '<span style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--ink-soft);white-space:nowrap;">판매가<input type="number" data-set="'+mi+'" data-field="sellingPrice" value="'+(parseFloat(menu.sellingPrice)||0)+'" min="0" step="500" style="width:72px;padding:4px 6px;border:1px solid var(--rule);border-radius:3px;"></span>' +
         '<span class="snackset-cost menu-vol-wrap">'+escapeHtml(menuVolumeLabel(menu))+'</span>' +
         '<span class="snackset-cost menu-cost-wrap">'+menuCostHtml(menu)+'</span>' +
         '<button class="del-btn" data-act="delset" data-set="'+mi+'">메뉴 삭제</button>' +
       '</div>' +
       '<div class="table-scroll"><table class="compare-table" style="min-width:0;">' +
-        '<thead><tr><th style="min-width:170px;">재료</th><th style="min-width:80px;">사용량</th><th style="min-width:80px;">소계</th><th style="width:34px;"></th></tr></thead>' +
+        '<thead><tr><th style="min-width:170px;">재료</th><th style="min-width:80px;">사용량(1인분)</th><th style="min-width:90px;">총 필요량</th><th style="min-width:80px;">소계</th><th style="width:34px;"></th></tr></thead>' +
         '<tbody>'+rows+'</tbody>' +
       '</table></div>' +
       '<button class="add-row-btn" data-act="additem" data-set="'+mi+'" style="margin-top:8px;padding:6px 12px;font-size:11.5px;">+ 재료 추가</button>' +
@@ -1894,9 +1935,9 @@ $('menuItemsBody').addEventListener('input', (e)=>{
   const box = $('menuItemsBody');
   const mi = parseInt(el.getAttribute('data-set'));
   const field = el.getAttribute('data-field');
-  if(field === 'name' || field === 'sellingPrice'){
+  if(field === 'name' || field === 'sellingPrice' || field === 'servings' || field === 'lossRate'){
     menuItems[mi][field] = el.value;
-    if(field === 'sellingPrice') updateMenuItemCard(box, mi);
+    if(field !== 'name') updateMenuItemCard(box, mi);
   }else{
     const ii = parseInt(el.getAttribute('data-item'));
     menuItems[mi].items[ii][field] = el.value;
@@ -1928,7 +1969,7 @@ $('menuItemsBody').addEventListener('click', (e)=>{
   }
 });
 $('addMenuItemBtn').addEventListener('click', ()=>{
-  menuItems.push({id:newRowId('mn'), name:'', sellingPrice:0, items:[]});
+  menuItems.push({id:newRowId('mn'), name:'', sellingPrice:0, servings:1, lossRate:8, items:[]});
   renderMenuItems();
 });
 
@@ -2973,18 +3014,21 @@ $('csvMenuIngBtn').addEventListener('click', ()=>{
 });
 
 $('csvMenuItemBtn').addEventListener('click', ()=>{
-  const head = ['메뉴','재료','사용량','단위','소계(원)','메뉴 원가(원)','판매가(원)'];
+  const head = ['메뉴','인분','로스율(%)','재료','사용량(1인분)','총 필요량(로스포함)','단위','소계(원,1인분,로스포함)','메뉴 원가(원,1인분,로스포함)','총 원가(원)','판매가(원)'];
   const rows = [];
   menuItems.forEach(menu=>{
     const cost = Math.round(computeMenuCost(menu));
     const sp = parseFloat(menu.sellingPrice)||0;
+    const servings = parseFloat(menu.servings)||1;
+    const lossRate = parseFloat(menu.lossRate)||0;
+    const lossMult = lossMultiplier(menu);
     const items = menu.items||[];
-    if(!items.length){ rows.push([menu.name||'', '-', '', '', '', cost, sp]); return; }
+    if(!items.length){ rows.push([menu.name||'', servings, lossRate, '-', '', '', '', '', cost, Math.round(cost*servings), sp]); return; }
     items.forEach(it=>{
-      const ing = menuIngRows.find(r=>r.id===it.ingId);
-      const unit = ing ? packUnitPrice(ing) : 0;
+      const ing = resolveIngredient(it.ingId);
+      const unit = ing ? ing.unitPrice : 0;
       const qty = parseFloat(it.qty)||0;
-      rows.push([menu.name||'', ing?ing.name:'(삭제된 재료)', qty, ing?(ing.unit||''):'', Math.round(unit*qty), cost, sp]);
+      rows.push([menu.name||'', servings, lossRate, ing?ing.name:'(삭제된 재료)', qty, Math.round(qty*servings*lossMult*100)/100, ing?(ing.unit||''):'', Math.round(unit*qty*lossMult), cost, Math.round(cost*servings), sp]);
     });
   });
   downloadCSV('한강점_메뉴단가.csv', [head].concat(rows));
