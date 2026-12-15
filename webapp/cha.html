@@ -200,7 +200,11 @@
   .ingsearch-wrap{position:relative;}
   .ingsearch-inp{width:100%;border:0;border-radius:0;background:transparent;padding:4px 7px;height:27px;font-family:'Noto Sans KR',sans-serif;font-size:12.5px;color:var(--ink);}
   .ingsearch-inp:focus{outline:none;background:#F4EFDF;box-shadow:inset 0 0 0 1px var(--seal);}
-  .ingsearch-pop{position:absolute;left:0;top:100%;z-index:20;min-width:230px;max-width:360px;max-height:260px;overflow-y:auto;background:var(--paper);border:1px solid var(--seal);border-radius:3px;box-shadow:0 4px 12px var(--paper-shadow);}
+  /* position:fixed로 document.body에 직접 띄움 — .table-scroll(overflow-x:auto)
+     안에 있으면 overflow 계산상 overflow-y도 auto로 묶여서, 셀 안에 absolute로
+     띄운 팝업이 테이블 영역 밖으로 나가는 순간 통째로 잘려 안 보이는 문제가 있었음
+     (2026-12-15, "검색 안됨" 제보로 발견). body 레벨로 빼서 그 클리핑을 완전히 피함. */
+  .ingsearch-pop{position:fixed;display:none;z-index:1000;min-width:230px;max-width:360px;max-height:260px;overflow-y:auto;background:var(--paper);border:1px solid var(--seal);border-radius:3px;box-shadow:0 4px 12px var(--paper-shadow);}
   .ingsearch-item{padding:7px 10px;font-size:12px;cursor:pointer;white-space:nowrap;}
   .ingsearch-item:hover, .ingsearch-item.hi{background:var(--paper-deep);}
   .ingsearch-empty{padding:7px 10px;font-size:12px;color:var(--ink-soft);}
@@ -1904,24 +1908,39 @@ function buildIngOptions(){
   return menuIngRows.map(r=>({id:r.id, label:r.name+' · '+r.vendor+' ('+fmt(packUnitPrice(r),2)+'원/'+(r.unit||'단위')+')', search:ingNorm(r.name+' '+r.vendor)}))
     .concat(compareRows.map(r=>({id:'cmp:'+rowKey(r), label:'🍵 '+r.name+' · '+r.vendor+' ('+fmt((parseFloat(r.pricePerKg)||0)/1000,2)+'원/g)', search:ingNorm(r.name+' '+r.vendor)})));
 }
-function ingSearchPopupHtml(query){
+function ingSearchItemsHtml(query){
   const q = ingNorm(query);
   const all = buildIngOptions();
   const list = q ? all.filter(o=>o.search.indexOf(q)>-1) : all;
-  if(!list.length) return '<div class="ingsearch-pop"><div class="ingsearch-empty">일치하는 재료가 없어요</div></div>';
-  return '<div class="ingsearch-pop">' + list.slice(0,60).map(o=>'<div class="ingsearch-item" data-ingid="'+escapeHtml(o.id)+'" data-inglabel="'+escapeHtml(o.label)+'">'+escapeHtml(o.label)+'</div>').join('') + '</div>';
+  if(!list.length) return '<div class="ingsearch-empty">일치하는 재료가 없어요</div>';
+  return list.slice(0,60).map(o=>'<div class="ingsearch-item" data-ingid="'+escapeHtml(o.id)+'" data-inglabel="'+escapeHtml(o.label)+'">'+escapeHtml(o.label)+'</div>').join('');
+}
+// 팝업을 .table-scroll(가로 스크롤, overflow-x:auto) 안에 두면 overflow 계산상
+// overflow-y도 같이 클리핑돼서 테이블 밖으로 나가는 부분이 통째로 안 보임 — 그래서
+// 셀 안에 absolute로 끼워넣는 대신, document.body에 하나뿐인 떠있는 레이어를 만들어
+// position:fixed로 입력창 바로 아래에 좌표를 맞춰 놓음(클리핑과 무관하게 항상 보임).
+let ingPopupEl = null;
+let ingPopupTarget = null;
+function ensureIngPopupEl(){
+  if(ingPopupEl) return ingPopupEl;
+  ingPopupEl = document.createElement('div');
+  ingPopupEl.className = 'ingsearch-pop';
+  document.body.appendChild(ingPopupEl);
+  return ingPopupEl;
 }
 function showIngPopup(inp){
-  const wrap = inp.closest('.ingsearch-wrap');
-  if(!wrap) return;
-  const old = wrap.querySelector('.ingsearch-pop');
-  if(old) old.remove();
-  wrap.insertAdjacentHTML('beforeend', ingSearchPopupHtml(inp.value));
+  const pop = ensureIngPopupEl();
+  ingPopupTarget = inp;
+  pop.innerHTML = ingSearchItemsHtml(inp.value);
+  const rect = inp.getBoundingClientRect();
+  pop.style.left = Math.round(rect.left) + 'px';
+  pop.style.top = Math.round(rect.bottom) + 'px';
+  pop.style.minWidth = Math.max(rect.width, 200) + 'px';
+  pop.style.display = 'block';
 }
-function hideIngPopup(inp){
-  const wrap = inp && inp.closest('.ingsearch-wrap');
-  const pop = wrap && wrap.querySelector('.ingsearch-pop');
-  if(pop) pop.remove();
+function hideIngPopup(){
+  if(ingPopupEl) ingPopupEl.style.display = 'none';
+  ingPopupTarget = null;
 }
 
 function renderMenuItems(){
@@ -1984,6 +2003,9 @@ $('menuItemsBody').addEventListener('change', (e)=>{
   saveMenuItems();
 });
 // 재료 검색 콤보박스 — focusin(전체 목록)/input(타이핑 필터)/mousedown(선택 확정)/focusout(되돌림)
+// 팝업이 document.body에 떠있는 공용 레이어라, 팝업 위 클릭을 받는 mousedown만
+// document 레벨에 걸고 나머지(포커스/타이핑/blur)는 input 자체가 menuItemsBody 안에
+// 그대로 있으니 기존처럼 그 컨테이너에 위임.
 $('menuItemsBody').addEventListener('focusin', (e)=>{
   if(!e.target.matches('.ingsearch-inp')) return;
   showIngPopup(e.target);
@@ -1995,23 +2017,22 @@ $('menuItemsBody').addEventListener('input', (e)=>{
 $('menuItemsBody').addEventListener('keydown', (e)=>{
   if(!e.target.matches('.ingsearch-inp') || e.key !== 'Enter') return;
   e.preventDefault();
-  const wrap = e.target.closest('.ingsearch-wrap');
-  const first = wrap && wrap.querySelector('.ingsearch-item');
+  const first = ingPopupEl && ingPopupEl.style.display !== 'none' && ingPopupEl.querySelector('.ingsearch-item');
   if(first) commitIngSelect(e.target, first.getAttribute('data-ingid'));
 });
-$('menuItemsBody').addEventListener('mousedown', (e)=>{
+document.addEventListener('mousedown', (e)=>{
   const item = e.target.closest('.ingsearch-item');
   if(!item) return;
   e.preventDefault();
-  const wrap = item.closest('.ingsearch-wrap');
-  const inp = wrap && wrap.querySelector('.ingsearch-inp');
-  if(inp) commitIngSelect(inp, item.getAttribute('data-ingid'));
+  if(ingPopupTarget) commitIngSelect(ingPopupTarget, item.getAttribute('data-ingid'));
 });
+window.addEventListener('scroll', ()=>{ hideIngPopup(); }, true);
+window.addEventListener('resize', ()=>{ hideIngPopup(); });
 $('menuItemsBody').addEventListener('focusout', (e)=>{
   if(!e.target.matches('.ingsearch-inp')) return;
   const inp = e.target;
   setTimeout(()=>{
-    hideIngPopup(inp);
+    hideIngPopup();
     const mi = parseInt(inp.getAttribute('data-set'));
     const ii = parseInt(inp.getAttribute('data-item'));
     const it = menuItems[mi] && menuItems[mi].items && menuItems[mi].items[ii];
@@ -2025,6 +2046,7 @@ function commitIngSelect(inp, id){
   const ii = parseInt(inp.getAttribute('data-item'));
   if(!menuItems[mi] || !menuItems[mi].items || !menuItems[mi].items[ii]) return;
   menuItems[mi].items[ii].ingId = id || '';
+  hideIngPopup();
   renderMenuItems();
   scheduleMenuItemSave();
 }
