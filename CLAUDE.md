@@ -19,7 +19,7 @@
 
 - **엔트리**: `python start.py` → `BOT_ROLE` 미설정이면 `bot.main` 실행
 - **저장소**: Google Sheets (`SPREADSHEET_ID`) — Archive / Todos / Reminders / Cycle 워크시트
-- **LLM**: Anthropic API (`ANTHROPIC_API_KEY`) — Haiku로 자연어 파싱
+- **LLM**: OpenAI API (`OPENAI_API_KEY`) — gpt-5-mini(`FAST_MODEL`)로 자연어 파싱, gpt-5(`CHAT_MODEL`)로 대화/요약 (`bot/claude_client.py`, 2026-12-28 Anthropic→OpenAI 전환, 아래 "LLM을 Anthropic→OpenAI로 전환" 참고)
 - **주요 기능**
   - 투두/알람: 자연어로 추가, 반복(daily/weekly/monthly/after:N분), 재알람, 완료
   - 아카이브: 책/웹툰/영화 등 기록, `/검색` 인라인 버튼, 사진 메모(Drive)
@@ -39,6 +39,7 @@
     - **브리핑(아침 9시/저녁 6시/밤 11시 하루 3번 요약)** — 날씨+봇 자체 투두 요약으로 만들던 옛 기능. `send_briefing`/`send_briefing_job`/`_fetch_weather` 제거, `main.py`의 3개 `run_daily` 스케줄 제거. **하루앱 11시 체크인(`send_haru_daily_job`)은 완전히 별개 기능이라 안 건드림** — 그대로 유지.
     - 봇 자체 투두(`/todos` 등, Reminders와 같은 시트를 공유)와 아카이브·구글캘린더 연동·하루앱 주머니 던지기·웹 푸시·뽀모도로 기능 자체는 실제로 쓴다고 확인받아 손대지 않음.
   - **아카이브 → 하루앱 거울복사(2026-09-26)**: "일정봇 아카이브를 하루앱에 통합"이 결정되면서, Google Sheets(원본, 그대로 유지 — `/검색` 등 기존 기능 안 건드림)에 쓸 때마다 Supabase `archive` 표에도 같이 씀. 새 모듈 `bot/archive_app.py`(`haru_app.py`와 같은 패턴 — raw `requests`로 Supabase REST 호출, service key, 실패해도 조용히 삼켜서 시트 저장엔 영향 없음)를 만들고, `bot/sheets.py`의 `SheetsClient`(`add_entry`/`update_entry`/`delete_entry`/`batch_add_entries`/`batch_update_entries` 5개 메서드, 모든 아카이브 쓰기가 결국 이 5곳을 거침)에서 시트 저장 직후 `archive_app`을 호출하도록 함 — `handlers.py`의 호출부 15곳을 일일이 안 고치고 `sheets.py` 한 파일만 손대는 걸로 끝남(단일 choke point). **기존 기록(이미 시트에 있던 것들)은 자동으로 안 옮겨짐** — `/sync_archive_to_haru` 명령을 한 번 실행하면 시트 전체를 Supabase로 한 번에 복사(여러 번 눌러도 안전, id 기준 덮어쓰기). 이후로는 새로 추가/수정/삭제하는 게 자동으로 같이 반영됨. **환경변수는 하루앱 주머니 던지기와 완전히 동일**(`SUPABASE_URL`/`SUPABASE_SERVICE_KEY`/`HARU_OWNER_ID`, 이미 Railway에 있음 — 새로 넣을 것 없음). ⚠️ **단방향**: 하루앱 아카이브 탭에서 고친 내용은 시트로 다시 안 올라감(시트는 봇의 원본, 하루앱은 보고 고치는 화면) — 봇과 하루앱 양쪽에서 같은 항목을 동시에 고치면 나중에 저장한 쪽이 이김.
+  - **LLM을 Anthropic → OpenAI로 전환(2026-12-28)**: "api open ai 키 넣었고 바꾸려고 하는데 봇들 쓰는 모델 바꿔줄 수 있어?"라는 요청 — `bot/claude_client.py`(모듈 이름·함수 시그니처는 그대로 유지, `handlers.py`의 수많은 `claude_client.xxx()` 호출부를 안 건드리려고) 내부 구현만 `anthropic.Anthropic` → `openai.OpenAI`로 교체. **모델 2단계**: 빠른 파싱(투두/리마인더/아카이브 의도/생리주기 파싱 등, 예전 Haiku 자리) = `FAST_MODEL`(기본 `gpt-5-mini`, env `OPENAI_FAST_MODEL`로 오버라이드 가능), 대화/요약(비서 챗, 인스타그램 에이전트, 추천/쿼리 답변, 예전 Sonnet 자리) = `CHAT_MODEL`(기본 `gpt-5`, env `OPENAI_CHAT_MODEL`). API 형태 차이: Anthropic `messages.create(system=, messages=[...])`+`resp.content[0].text` → OpenAI `chat.completions.create(messages=[{"role":"system",...}, ...])`+`resp.choices[0].message.content`, `max_tokens`는 최신 모델에서 `max_completion_tokens`로 교체(gpt-5급 모델은 `max_tokens`를 더 이상 안 받음). **`requirements.txt`**: `anthropic==0.40.0` → `openai==1.59.9`. **env**: `ANTHROPIC_API_KEY` → `OPENAI_API_KEY`(Railway 두 서비스 다 — 일정봇·인박스봇이 이 키를 공유하던 구조는 그대로, 변수명만 바뀜 — **Railway에 `OPENAI_API_KEY` 재설정 필요**). `inbox_bot/capture.py`(링크 요약, 콘텐츠·쇼핑 사진 비전 인식, 글 캡처 OCR, 태그 추출)도 같은 방식으로 전환 — 비전(이미지) 입력 포맷만 Anthropic `{"type":"image","source":{"type":"base64",...}}` → OpenAI `{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}`로 변경, `INBOX_SUMMARY_MODEL`/`INBOX_VISION_MODEL` env의 기본값도 `claude-sonnet-5`→`gpt-5`로 교체(env 이름 자체는 안 바꿈). `bot/mode_prompts.py`/`instagram_prompts.py`(시스템 프롬프트 텍스트)는 전혀 안 건드림 — 어느 LLM이 읽어도 그대로 쓸 수 있는 순수 한국어 지시문이라 모델만 갈아끼우면 됨. **gpt-5/gpt-5-mini 모두 비전(이미지 인식) 지원** — 사진 OCR·콘텐츠/쇼핑 이미지 파싱이 그대로 동작할 것으로 기대(배포 후 실제 텔레그램에서 사진 전송으로 확인 필요, 이 세션은 실제 OpenAI API 호출을 검증할 네트워크 접근이 없어 `py_compile` 문법 확인까지만 함). **다른 LLM 호출부는 없음** — 저장소 전체를 `anthropic`/`ANTHROPIC_API_KEY`로 grep해서 이 두 파일뿐임을 확인하고 진행.
 
 ## 2. 인박스봇 (`inbox_bot/`)
 
@@ -79,7 +80,7 @@
     - **`main.py`**: `_migrate_memos`/`_migrate_archive`(수동 명령 `메모동기화`/`아카이브동기화`)와 `_periodic_memo_sync`/`_periodic_archive_sync`(20분 자동 잡) 4곳 모두 새 튜플 반환값을 받도록 수정 — 수동 명령 성공 메시지에 "허브 N개 새로 만듦"을 덧붙여서 처음 동기화 때 허브가 몇 개 생겼는지 사용자가 바로 알 수 있게 함.
     - **테스트**: 기존 오프라인 테스트(`scratchpad/.../test_sync.py`)에 `_hub_links_for`(종류 항상 포함·작가 2개 이상만 포함·manga/graphic_book이 같은 허브로 합쳐지는지·모르는 타입은 '기타'로 폴백)·`_folder_hub`·`vault.safe_hub_name`/`hub_note_content` 검증 추가, `test_sync_integration.py`를 허브가 이미 있는/없는 두 경우 모두(노트는 안 바뀌어도 없는 허브는 커밋에 포함되는지, 노트+허브 둘 다 없으면 커밋 자체를 안 하는지, 작가 허브 임계값이 실제 배치 흐름에서도 지켜지는지)로 재작성 — 전부 가짜 Supabase/vault 응답만 쓰고 실제 GitHub·실제 볼트는 여전히 한 번도 안 씀.
     - **다음에 해야 할 것**: 이 코드가 배포된 뒤 "메모동기화"/"아카이브동기화"를 한 번 더 실행하면(허브 링크가 추가되면서 기존 599개 노트 전부의 본문이 바뀌므로 한 번에 큰 배치 커밋이 생김) 그래프뷰에 영화/책/드라마/업무/개인 같은 허브를 중심으로 노드들이 모여 보이는지 실기기에서 확인 필요.
-- **연결 상태**: ✅ 이미 연결됨. 볼트 = `BokiVoki/obsidian-vault`(Private), Railway 두 번째 서비스(`BOT_ROLE=inbox`)에서 커밋 중. env: `INBOX_BOT_TOKEN`, `VAULT_REPO`, `GITHUB_TOKEN`, `BOT_ROLE=inbox`, (공유: `ANTHROPIC_API_KEY`, `TELEGRAM_USER_ID`)
+- **연결 상태**: ✅ 이미 연결됨. 볼트 = `BokiVoki/obsidian-vault`(Private), Railway 두 번째 서비스(`BOT_ROLE=inbox`)에서 커밋 중. env: `INBOX_BOT_TOKEN`, `VAULT_REPO`, `GITHUB_TOKEN`, `BOT_ROLE=inbox`, (공유: `OPENAI_API_KEY`, `TELEGRAM_USER_ID`)
   - **남은 것**: 옵시디언 앱에서 그 볼트를 열어 보기 (GitHub Desktop으로 clone → 폴더를 볼트로 열기 → 자동 업데이트는 **Obsidian Git** 플러그인)
 
 ## 3. 하루(Haru) 웹앱 (`webapp/index.html`)

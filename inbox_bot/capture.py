@@ -10,7 +10,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
-import anthropic
+from openai import OpenAI
 import requests
 
 logger = logging.getLogger(__name__)
@@ -86,20 +86,13 @@ def parse_content(text: str, raw: dict, image_bytes: bytes = None) -> dict:
     )
     content = []
     if image_bytes:
-        content.append({
-            "type": "image",
-            "source": {"type": "base64", "media_type": "image/jpeg",
-                       "data": _b64.b64encode(image_bytes).decode("ascii")},
-        })
+        content.append(_image_block(image_bytes))
     content.append({"type": "text", "text": ask})
 
     for m_name in _model_chain(bool(image_bytes)):
         try:
-            resp = _get_client().messages.create(
-                model=m_name, max_tokens=700,
-                messages=[{"role": "user", "content": content}],
-            )
-            mm = re.search(r"\{.*\}", resp.content[0].text.strip(), re.DOTALL)
+            raw_txt = _complete(m_name, content, 700)
+            mm = re.search(r"\{.*\}", raw_txt, re.DOTALL)
             if mm:
                 data = json.loads(mm.group())
                 data.setdefault("tags", [])
@@ -191,14 +184,11 @@ def derive_tags(thought: str) -> dict:
         '이 메모만의 구체 요약이 아님" }\n\n'
         f"메모: {thought.strip()}"
     )
-    model = os.getenv("INBOX_SUMMARY_MODEL", "claude-sonnet-5")
-    for m_name in (model, "claude-haiku-4-5"):
+    model = os.getenv("INBOX_SUMMARY_MODEL", "gpt-5")
+    for m_name in (model, "gpt-5-mini"):
         try:
-            resp = _get_client().messages.create(
-                model=m_name, max_tokens=300,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            mm = re.search(r"\{.*\}", resp.content[0].text.strip(), re.DOTALL)
+            raw_txt = _complete(m_name, prompt, 300)
+            mm = re.search(r"\{.*\}", raw_txt, re.DOTALL)
             if mm:
                 data = json.loads(mm.group())
                 data.setdefault("tags", [])
@@ -239,11 +229,22 @@ def _now_kst() -> datetime:
     return datetime.now(timezone(timedelta(hours=9))).replace(tzinfo=None)
 
 
-def _get_client() -> anthropic.Anthropic:
+def _get_client() -> OpenAI:
     global _client
     if _client is None:
-        _client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+        _client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
     return _client
+
+
+def _complete(model: str, content, max_tokens: int) -> str:
+    """OpenAI Chat Completions 호출 공통 래퍼. content는 문자열 또는
+    멀티모달 콘텐츠 블록 리스트([{"type":"text",...}, {"type":"image_url",...}])."""
+    resp = _get_client().chat.completions.create(
+        model=model,
+        max_completion_tokens=max_tokens,
+        messages=[{"role": "user", "content": content}],
+    )
+    return (resp.choices[0].message.content or "").strip()
 
 
 def find_url(text: str):
@@ -254,8 +255,15 @@ def find_url(text: str):
 def _model_chain(has_image: bool) -> list:
     """사진이 있으면 OCR에 강한 비전 모델 우선, 없으면 요약 모델."""
     if has_image:
-        return [os.getenv("INBOX_VISION_MODEL", "claude-sonnet-5"), "claude-haiku-4-5"]
-    return [os.getenv("INBOX_SUMMARY_MODEL", "claude-sonnet-5"), "claude-haiku-4-5"]
+        return [os.getenv("INBOX_VISION_MODEL", "gpt-5"), "gpt-5-mini"]
+    return [os.getenv("INBOX_SUMMARY_MODEL", "gpt-5"), "gpt-5-mini"]
+
+
+def _image_block(image_bytes: bytes) -> dict:
+    """사진 bytes → OpenAI 비전 입력 콘텐츠 블록."""
+    import base64 as _b64
+    b64 = _b64.b64encode(image_bytes).decode("ascii")
+    return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
 
 
 def _clean_tags(tags) -> list:
@@ -389,16 +397,11 @@ def summarize(source_type: str, url: str, raw: dict, user_text: str) -> dict:
         "}\n\n"
         f"내용:\n{material}"
     )
-    # 요약 품질이 중요 → 기본 Sonnet. 실패하면 Haiku로 재시도 (없는 것보단 나음)
-    primary = os.getenv("INBOX_SUMMARY_MODEL", "claude-sonnet-5")
-    for model in (primary, "claude-haiku-4-5"):
+    # 요약 품질이 중요 → 기본 고급 모델. 실패하면 경량 모델로 재시도 (없는 것보단 나음)
+    primary = os.getenv("INBOX_SUMMARY_MODEL", "gpt-5")
+    for model in (primary, "gpt-5-mini"):
         try:
-            resp = _get_client().messages.create(
-                model=model,
-                max_tokens=600,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            raw_txt = resp.content[0].text.strip()
+            raw_txt = _complete(model, prompt, 600)
             m = re.search(r"\{.*\}", raw_txt, re.DOTALL)
             if m:
                 data = json.loads(m.group())
@@ -421,7 +424,6 @@ def summarize(source_type: str, url: str, raw: dict, user_text: str) -> dict:
 def read_photo_text(image_bytes: bytes, caption: str = "") -> dict:
     """텍스트 위주 사진(스크린샷/글 캡처)인지 판단하고, 맞으면 글을 그대로 읽는다.
     반환: {"is_text": bool, "title": str, "text": str, "tags": [..], "hub": str}"""
-    import base64 as _b64
     ask = (
         "이 사진을 봐. 글(텍스트)이 화면 대부분을 차지하는 캡처인지 판단해 "
         "(예: SNS 게시물·글·기사·메모 스크린샷). JSON만 반환:\n"
@@ -435,18 +437,11 @@ def read_photo_text(image_bytes: bytes, caption: str = "") -> dict:
         "글이 길어도 잘리지 말고 최대한 옮겨. 오타/이모지도 원문대로.\n"
         f"사용자 캡션: {caption or '(없음)'}"
     )
-    content = [
-        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                     "data": _b64.b64encode(image_bytes).decode("ascii")}},
-        {"type": "text", "text": ask},
-    ]
+    content = [_image_block(image_bytes), {"type": "text", "text": ask}]
     for m_name in _model_chain(True):
         try:
-            resp = _get_client().messages.create(
-                model=m_name, max_tokens=3000,
-                messages=[{"role": "user", "content": content}],
-            )
-            mm = re.search(r"\{.*\}", resp.content[0].text.strip(), re.DOTALL)
+            raw_txt = _complete(m_name, content, 3000)
+            mm = re.search(r"\{.*\}", raw_txt, re.DOTALL)
             if mm:
                 data = json.loads(mm.group())
                 return {
@@ -491,8 +486,6 @@ def parse_shopping(text: str, raw: dict, image_bytes: bytes = None) -> dict:
     상품 정보 추출. 사진이 있으면 Claude 비전으로 화면 속 상품/가격까지 읽는다.
     반환: {"item","price","where","reason","tags"}
     """
-    import base64 as _b64
-
     material = (
         f"사용자 메모/캡션: {text or '(없음)'}\n"
         f"링크: {raw.get('url','') if raw else ''}\n"
@@ -514,21 +507,12 @@ def parse_shopping(text: str, raw: dict, image_bytes: bytes = None) -> dict:
 
     content = []
     if image_bytes:
-        content.append({
-            "type": "image",
-            "source": {"type": "base64", "media_type": "image/jpeg",
-                       "data": _b64.b64encode(image_bytes).decode("ascii")},
-        })
+        content.append(_image_block(image_bytes))
     content.append({"type": "text", "text": ask})
 
     for m_name in _model_chain(bool(image_bytes)):
         try:
-            resp = _get_client().messages.create(
-                model=m_name,
-                max_tokens=500,
-                messages=[{"role": "user", "content": content}],
-            )
-            raw_txt = resp.content[0].text.strip()
+            raw_txt = _complete(m_name, content, 500)
             mm = re.search(r"\{.*\}", raw_txt, re.DOTALL)
             if mm:
                 data = json.loads(mm.group())

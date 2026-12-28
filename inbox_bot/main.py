@@ -8,7 +8,7 @@
 환경변수:
 - INBOX_BOT_TOKEN      : @BotFather 로 새로 발급한 두 번째 봇 토큰
 - TELEGRAM_USER_ID     : 본인만 사용하도록 제한 (일정관리봇과 공유 가능)
-- ANTHROPIC_API_KEY    : 요약용 (일정관리봇과 공유)
+- OPENAI_API_KEY       : 요약용 (일정관리봇과 공유)
 - GITHUB_TOKEN, VAULT_REPO, VAULT_BRANCH : 옵시디언 볼트(GitHub) 저장용
 - GOOGLE_CREDENTIALS_JSON, GOOGLE_DRIVE_FOLDER_ID : 사진 업로드용 (선택)
 """
