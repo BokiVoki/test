@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 import requests
 
-from . import capture, vault
+from . import capture, vault, mirror
 
 logger = logging.getLogger(__name__)
 
@@ -39,14 +39,7 @@ def is_configured() -> bool:
 
 
 def _get(table: str, select: str) -> list:
-    resp = requests.get(
-        f"{SUPABASE_URL}/rest/v1/{table}",
-        headers={"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}"},
-        params=[("select", select), ("owner", f"eq.{OWNER_ID}")],
-        timeout=15,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    return mirror.rows(SUPABASE_URL, SERVICE_KEY, OWNER_ID, table, select)
 
 
 def _post(table: str, row: dict) -> None:
@@ -106,6 +99,7 @@ def _work_note(artist: dict, work: dict) -> str:
     return "\n".join(lines)
 
 
+@mirror.serialized
 def sync_art() -> tuple[int, int]:
     """하루앱의 작가/그림을 옵시디언 노트로 미러링. 내용이 바뀐 노트만 커밋.
     반환: (작가 갱신 수, 그림 갱신 수)"""
@@ -118,6 +112,7 @@ def sync_art() -> tuple[int, int]:
     works = _get("art_works", "id,artist_id,title,year,genre,medium,image_url,source_url,tags,note")
     by_id = {a["id"]: a for a in artists}
 
+    snapshot = mirror.Snapshot()
     a_changed = w_changed = 0
     for a in artists:
         name = (a.get("name") or "").strip()
@@ -125,8 +120,7 @@ def sync_art() -> tuple[int, int]:
             continue
         path = f"Artists/{capture._slugify(name)}.md"
         content = _artist_note(a)
-        if vault.read_note(path) != content:
-            vault.write_note(path, content, commit_msg=f"art sync: {name}")
+        if snapshot.note(path, content):
             a_changed += 1
 
     for w in works:
@@ -138,10 +132,10 @@ def sync_art() -> tuple[int, int]:
             continue
         path = f"Artworks/{capture._slugify(a.get('name',''))} - {capture._slugify(title)}.md"
         content = _work_note(a, w)
-        if vault.read_note(path) != content:
-            vault.write_note(path, content, commit_msg=f"art sync: {a.get('name','')} - {title}")
+        if snapshot.note(path, content):
             w_changed += 1
 
+    snapshot.commit(f"art sync: 작가 {a_changed}개 · 작품 {w_changed}개 변경")
     return a_changed, w_changed
 
 
@@ -202,7 +196,7 @@ def import_artists_from_vault(folder: str = "작가 공부") -> tuple[int, int, 
             "연결이 안 됐어요. Railway(인박스봇)에 SUPABASE_URL / SUPABASE_SERVICE_KEY / "
             "HARU_OWNER_ID 를 넣어주세요."
         )
-    existing = _get("art_artists", "name")
+    existing = _get("art_artists", "id,name")
     existing_names = {(e.get("name") or "").strip().lower() for e in existing}
 
     created = skipped = 0
