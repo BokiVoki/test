@@ -127,6 +127,11 @@
   .summary-note{margin-top:18px;font-size:12px;color:#C9BFA4;line-height:1.6;}
 
   .save-status{text-align:center;font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft);margin-top:14px;min-height:16px;}
+  #saveAlert{position:fixed;z-index:80;bottom:78px;right:14px;max-width:min(360px,90vw);
+    padding:14px;background:var(--paper);color:var(--seal);border:1px solid currentColor;
+    border-radius:12px;font-size:14px;box-shadow:0 3px 16px #0002;}
+  #saveAlert button{display:block;margin-top:8px;}
+  .wrap[hidden],#legacyCopy[hidden]{display:none}
 
   /* ── 수동 저장 버튼 — 자동저장을 믿기 불안할 때 눌러서 바로 확인하라고 둠.
      화면 어느 탭에 있든 항상 눌리게 fixed로 떠 있음(스크롤/탭 전환과 무관). ── */
@@ -414,7 +419,8 @@
 </style>
 </head>
 <body>
-<div class="wrap">
+<div id="loadingBook" role="status">장부를 불러오는 중… <button onclick="location.reload()">다시 불러오기</button></div>
+<div class="wrap" inert hidden>
 
   <header>
     <div class="eyebrow">HANGANG TEA WHOLESALE LEDGER</div>
@@ -839,49 +845,137 @@
   </div><!-- /page-guide -->
 
   <footer>
-    입력값은 이 브라우저에 자동 저장되어 다음에 열 때 이어서 사용할 수 있습니다.
+    변경한 표만 공유 장부에 자동 저장됩니다.
+    <button type="button" class="csv-btn" id="undoSave">이 탭에서 직전 저장 되돌리기</button>
+    <button type="button" class="csv-btn" id="legacyCopy" hidden>서버에 없는 이전 브라우저 사본 다운로드</button>
   </footer>
 </div>
 
-<button type="button" id="manualSaveBtn" class="manual-save-btn">💾 저장</button>
+<div id="saveAlert" role="alert" hidden>
+  <span id="saveWarning"></span>
+  <button type="button" class="csv-btn" id="backupChanges">내 입력 다운로드</button>
+</div>
+<button type="button" id="manualSaveBtn" class="manual-save-btn" disabled>💾 저장</button>
 
 <script>
-/* Supabase 기반 공유 저장소 — 로그인은 여전히 없지만(링크만 알면 누구나 보고 고침),
-   이제 한 곳(cha_store 표)에 저장돼서 어느 컴퓨터/폰에서 열어도 같은 최신 데이터를 봄.
-   예전엔 이 브라우저의 localStorage에만 저장돼서 다른 컴퓨터에선 안 보였음(버그 아니라 원래
-   그렇게 만든 구조였는데, 여러 컴퓨터에서 쓰다 보니 문제가 됨 — 그래서 공유 저장소로 이전).
-   localStorage는 그대로 두어 오프라인이거나 서버가 잠깐 안 될 때 마지막 값이라도 보여주는
-   캐시 용도로만 씀(진짜 원본은 항상 서버). */
-var chaSb = window.supabase.createClient(
+// 링크로 열람·수정하는 공유 장부. 서버 상태를 확인하기 전에는 쓰지 않는다.
+
+var chaSb = window.supabase?.createClient(
   'https://mfgiesampazjzgfliuje.supabase.co',
   'sb_publishable_QBlLIrJ8coqH3I-Ij-Q7SA_OUB7KVwV'
 );
-window.storage = {
-  get: async function(key){
-    var localVal = null;
-    try{ localVal = localStorage.getItem(key); }catch(e){}
+// 공개 장부의 저장 단위는 표 하나다. 읽은 버전이 같을 때만 교체한다.
+const book = new Map();
+let ready = false;
+const manualSaveBtn = $('manualSaveBtn');
+function section(key, title, read){
+  const part = {key, title, read, rev:0, saved:0, pending:null, error:'', timer:null};
+  book.set(key, part);
+  return part;
+}
+const comparePart = section('jamwon-tea-comparison-v6','구매처 비교',()=>compareRows);
+const vendorPart = section('jamwon-tea-vendor-contacts-v1','연락처',()=>vendorContacts);
+const snackPart = section('jamwon-tea-snacks-v1','다과',()=>snackRows);
+const snackSetPart = section('jamwon-tea-snack-sets-v1','다과 상',()=>snackSets);
+const menuIngPart = section('jamwon-tea-menu-ingredients-v1','메뉴 재료',()=>menuIngRows);
+const menuItemPart = section('jamwon-tea-menu-items-v1','메뉴 단가',()=>menuItems);
+const statePart = section('jamwon-tea-ledger-inputs-v3','운영설정·블렌딩',readState);
+const parts = [...book.values()];
+function dirty(p){ return p.saved !== p.rev; }
+function showSaveStatus(){
+  if(!ready) return;
+  const conflicts = parts.filter(p=>p.error==='conflict');
+  const failed = parts.filter(p=>p.error==='failed');
+  const names = list=>list.map(p=>p.title).join(', ');
+  const warnings = [];
+  if(conflicts.length) warnings.push(names(conflicts)+' — 다른 곳에서 변경됐어요. 내 입력을 내려받은 뒤 새로고침하고 변경분을 다시 반영하세요.');
+  if(failed.length) warnings.push(names(failed)+' — 저장 실패. 연결을 확인하고 저장을 다시 눌러주세요.');
+  const busy = parts.some(dirty);
+  $('saveStatus').textContent = warnings.join(' ') || (busy ? '저장 중…' : '변경사항 없음');
+  $('saveAlert').hidden = !warnings.length;
+  $('saveWarning').textContent = warnings.join(' ');
+  manualSaveBtn.textContent = warnings.length ? '⚠ 미저장' : busy ? '저장 중…' : '💾 저장';
+}
+function schedule(p){
+  ++p.rev;
+  clearTimeout(p.timer);
+  if(p.error!=='conflict') p.timer=setTimeout(()=>flush(p),500);
+  showSaveStatus();
+}
+function flush(p){
+  clearTimeout(p.timer);
+  if(!ready || !dirty(p) || p.error==='conflict') return;
+  if(!p.pending) p.pending = drain(p).finally(()=>{ p.pending=null; showSaveStatus(); });
+  return p.pending;
+}
+async function drain(p){
+  while(dirty(p)){
+    const rev = p.rev;
     try{
-      var res = await chaSb.from('cha_store').select('value').eq('key', key).maybeSingle();
-      if(!res.error && res.data){
-        var serverVal = JSON.stringify(res.data.value);
-        try{ localStorage.setItem(key, serverVal); }catch(e){}
-        return {value: serverVal};
+      const snapshot=JSON.stringify(p.read());
+      const previous=p.base;
+      const next = new Date(Math.max(Date.now(), (Date.parse(previous?.updated_at)||0)+1)).toISOString();
+      const payload = {value:JSON.parse(snapshot), updated_at:next};
+      const table=chaSb.from('cha_store');
+      let request;
+      if(!previous){
+        request=table.insert({key:p.key,...payload});
+      }else{
+        request=table.update(payload).eq('key',p.key);
+        request=previous.updated_at==null ? request.is('updated_at',null)
+                                         : request.eq('updated_at',previous.updated_at);
       }
-      // 서버에 이 키가 아직 없음(첫 동기화) — 이 기기에 예전 값이 남아있으면 그걸로
-      // 서버를 채워서(1회성 이전) 다음부터 다른 기기에서도 보이게 함.
-      if(!res.error && localVal !== null){
-        chaSb.from('cha_store').upsert({key: key, value: JSON.parse(localVal), updated_at: new Date().toISOString()}).then(function(){}).catch(function(){});
+      const result=await request.select('updated_at').maybeSingle();
+      if(result.error && result.error.code!=='23505') throw result.error;
+      if(result.error || !result.data?.updated_at){
+        p.error='conflict';
+        return;
       }
-    }catch(e){}
-    return localVal === null ? null : {value: localVal};
-  },
-  set: async function(key, value){
-    try{ localStorage.setItem(key, value); }catch(e){}
-    var res = await chaSb.from('cha_store').upsert({key: key, value: JSON.parse(value), updated_at: new Date().toISOString()});
-    if(res.error) throw res.error;
-    return true;
+      p.base={value:snapshot, updated_at:result.data.updated_at};
+      p.saved=rev;
+      p.error='';
+      try{
+        localStorage.setItem(p.key,snapshot);
+        if(previous) sessionStorage.setItem('undo:'+p.key,JSON.stringify({previous,after:p.base.updated_at}));
+      }catch(e){ /* 저장 공간이 부족해도 서버 저장 결과는 유효하다. */ }
+    }catch(e){
+      p.error='failed';
+      return;
+    }
   }
-};
+}
+async function loadBook(){
+  const {data,error}=await chaSb.from('cha_store').select('key,value,updated_at').in('key',[...book.keys()]);
+  if(error || !Array.isArray(data)) throw Error('load');
+  for(const p of parts){
+    const row=data.find(r=>r.key===p.key);
+    if(!row){
+      // 예전 캐시가 있더라도 서버로 자동 전송하지 않는다.
+      let cached;
+      try{ cached=localStorage.getItem(p.key); }catch(e){}
+      if(cached!=null) p.legacy=cached;
+      continue;
+    }
+    const v=row.value;
+    if(p===statePart ? !v || typeof v!=='object' || Array.isArray(v) :
+       !Array.isArray(v) || v.some(item=>!item || typeof item!=='object' || Array.isArray(item))) throw Error('shape');
+    p.base={value:JSON.stringify(v), updated_at:row.updated_at};
+    try{ localStorage.setItem(p.key,p.base.value); }catch(e){}
+  }
+}
+function downloadChanges(){
+  const values={};
+  for(const p of parts){
+    if(dirty(p)) values[p.title]=p.read();
+    if(p.legacy!=null) values[p.title+' (이전 브라우저 사본)']=p.legacy;
+  }
+  const url=URL.createObjectURL(new Blob([JSON.stringify(values,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');
+  a.href=url;
+  a.download='찻잎장부-미저장-'+Date.now()+'.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 
 const s = 'jamwon';
 const fields = ['visitors','teaRate','cups','loss'];
@@ -898,15 +992,6 @@ function fmt(n, digits){
 function escapeHtml(str){
   return String(str).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-
-/* ── 저장 상태 표시 (모든 표 공용) ──
-   예전엔 saveState()(운영설정+블렌딩표)만 "자동 저장됨" 문구를 갱신했고, 구매처
-   비교표·다과 단가·다과 상 구성은 저장 성공/실패를 화면에 전혀 표시하지 않아서
-   (조용히 catch만 함) 실제로 저장이 안 되고 있어도 알아챌 방법이 없었음.
-   이제 표 하나라도 저장을 시작/끝내면 이 문구가 같이 갱신됨. */
-function markSaving(){ const el = $('saveStatus'); if(el) el.textContent = '저장 중...'; }
-function markSaved(){ const el = $('saveStatus'); if(el) el.textContent = '자동 저장됨'; }
-function markSaveFailed(){ const el = $('saveStatus'); if(el) el.textContent = '저장 실패 (이 세션에서만 유지됩니다)'; }
 
 /* ── 표 칸 너비 드래그 조절 (한 번 조절하면 새로고침해도 그 너비 그대로 유지) ──
    thead의 <th>만 건드리고 tbody는 매번 다시 그려지므로, 한 번만 초기화하면
@@ -1075,7 +1160,7 @@ function wireTabGroup(barId, storageKey){
         }
       });
       window.scrollTo({top:0, behavior:'smooth'});
-      if(storageKey){ try{ window.storage.set(storageKey, JSON.stringify(btn.getAttribute('data-page'))).catch(function(){}); }catch(e){} }
+      if(storageKey){ try{ localStorage.setItem(storageKey, JSON.stringify(btn.dataset.page)); }catch(e){} }
     });
   });
   return btns;
@@ -1086,7 +1171,7 @@ wireTabGroup('guideTabs', 'jamwon-active-subtab-guide-v1');
 
 async function restoreActiveTab(barId, storageKey){
   try{
-    const t = await window.storage.get(storageKey);
+    const t = {value:localStorage.getItem(storageKey)};
     if(t && t.value){
       const page = JSON.parse(t.value);
       const target = document.querySelector('#'+barId+' .tab[data-page="'+page+'"]');
@@ -1267,7 +1352,7 @@ function renderCompareTable(){
       if(field === 'brewMethod'){ renderBrewRefTable(); }
       scheduleCompareSave();
     });
-    ta.addEventListener('change', ()=>{ clearTimeout(compareSaveTimer); saveCompareRows(); });
+    ta.addEventListener('change', ()=>{ flush(comparePart); });
   });
 
   tbody.querySelectorAll('input, select').forEach(el=>{
@@ -1289,7 +1374,7 @@ function renderCompareTable(){
     });
     // 타이핑 중간중간(디바운스) 대신, 그 칸에서 포커스가 빠지는 순간(다른 칸·다른 탭
     // 클릭 등) 바로 저장 — 창을 벗어나는 pagehide/blur까지 안 기다려도 됨
-    el.addEventListener('change', ()=>{ clearTimeout(compareSaveTimer); saveCompareRows(); });
+    el.addEventListener('change', ()=>{ flush(comparePart); });
   });
 
   tbody.querySelectorAll('.del-btn').forEach(btn=>{
@@ -1344,25 +1429,14 @@ $('addRowBtn').addEventListener('click', ()=>{
   if(compareFinder) compareFinder.refresh();
 });
 
-let compareSaveTimer = null;
-let compareDirty = false;
-async function saveCompareRows(){
-  try{ await window.storage.set('jamwon-tea-comparison-v6', JSON.stringify(compareRows)); compareDirty = false; markSaved(); }
-  catch(e){ markSaveFailed(); }
-}
-function scheduleCompareSave(){
-  clearTimeout(compareSaveTimer);
-  compareDirty = true;
-  markSaving();
-  compareSaveTimer = setTimeout(saveCompareRows, 500);
-}
+function scheduleCompareSave(){ schedule(comparePart); }
 
 async function loadCompareRows(){
   try{
-    const result = await window.storage.get('jamwon-tea-comparison-v6');
+    const result = comparePart.base;
     if(result && result.value){
       const parsed = JSON.parse(result.value);
-      if(Array.isArray(parsed) && parsed.length){ compareRows = parsed; }
+      if(Array.isArray(parsed)){ compareRows = parsed; }
     }
   }catch(e){}
   // 예전에 저장된 행엔 id가 없을 수 있음(이 기능 추가 전 데이터) — 지금 채워넣고 다시 저장
@@ -1409,7 +1483,7 @@ function renderVendorTable(){
       if(field === 'name') renderVendorNameDatalist();
       scheduleVendorSave();
     });
-    el.addEventListener('change', ()=>{ clearTimeout(vendorSaveTimer); saveVendorContacts(); });
+    el.addEventListener('change', ()=>{ flush(vendorPart); });
   });
 
   tbody.querySelectorAll('.del-btn').forEach(btn=>{
@@ -1439,22 +1513,11 @@ $('addVendorBtn').addEventListener('click', ()=>{
   scheduleVendorSave();
 });
 
-let vendorSaveTimer = null;
-let vendorDirty = false;
-async function saveVendorContacts(){
-  try{ await window.storage.set('jamwon-tea-vendor-contacts-v1', JSON.stringify(vendorContacts)); vendorDirty = false; markSaved(); }
-  catch(e){ markSaveFailed(); }
-}
-function scheduleVendorSave(){
-  clearTimeout(vendorSaveTimer);
-  vendorDirty = true;
-  markSaving();
-  vendorSaveTimer = setTimeout(saveVendorContacts, 500);
-}
+function scheduleVendorSave(){ schedule(vendorPart); }
 
 async function loadVendorContacts(){
   try{
-    const result = await window.storage.get('jamwon-tea-vendor-contacts-v1');
+    const result = vendorPart.base;
     if(result && result.value){
       const parsed = JSON.parse(result.value);
       if(Array.isArray(parsed)){ vendorContacts = parsed; }
@@ -1506,7 +1569,7 @@ function renderSnackTable(){
       scheduleSnackSave();
       computeAll();
     });
-    el.addEventListener('change', ()=>{ clearTimeout(snackSaveTimer); saveSnackRows(); });
+    el.addEventListener('change', ()=>{ flush(snackPart); });
   });
 
   tbody.querySelectorAll('.del-btn').forEach(btn=>{
@@ -1529,22 +1592,11 @@ $('addSnackRowBtn').addEventListener('click', ()=>{
   scheduleSnackSave();
 });
 
-let snackSaveTimer = null;
-let snackDirty = false;
-async function saveSnackRows(){
-  try{ await window.storage.set('jamwon-tea-snacks-v1', JSON.stringify(snackRows)); snackDirty = false; markSaved(); }
-  catch(e){ markSaveFailed(); }
-}
-function scheduleSnackSave(){
-  clearTimeout(snackSaveTimer);
-  snackDirty = true;
-  markSaving();
-  snackSaveTimer = setTimeout(saveSnackRows, 500);
-}
+function scheduleSnackSave(){ schedule(snackPart); }
 
 async function loadSnackRows(){
   try{
-    const result = await window.storage.get('jamwon-tea-snacks-v1');
+    const result = snackPart.base;
     if(result && result.value){
       const parsed = JSON.parse(result.value);
       if(Array.isArray(parsed)){ snackRows = parsed; }
@@ -1672,8 +1724,8 @@ $('snackSetsBody').addEventListener('input', (e)=>{
 });
 $('snackSetsBody').addEventListener('change', (e)=>{
   if(!e.target.matches('[data-field]')) return;
-  clearTimeout(snackSetSaveTimer);
-  saveSnackSets();
+  flush(snackSetPart);
+
 });
 
 $('snackSetsBody').addEventListener('click', (e)=>{
@@ -1700,22 +1752,11 @@ $('addSnackSetBtn').addEventListener('click', ()=>{
   renderSnackSets();
 });
 
-let snackSetSaveTimer = null;
-let snackSetDirty = false;
-async function saveSnackSets(){
-  try{ await window.storage.set('jamwon-tea-snack-sets-v1', JSON.stringify(snackSets)); snackSetDirty = false; markSaved(); }
-  catch(e){ markSaveFailed(); }
-}
-function scheduleSnackSetSave(){
-  clearTimeout(snackSetSaveTimer);
-  snackSetDirty = true;
-  markSaving();
-  snackSetSaveTimer = setTimeout(saveSnackSets, 500);
-}
+function scheduleSnackSetSave(){ schedule(snackSetPart); }
 
 async function loadSnackSets(){
   try{
-    const result = await window.storage.get('jamwon-tea-snack-sets-v1');
+    const result = snackSetPart.base;
     if(result && result.value){
       const parsed = JSON.parse(result.value);
       if(Array.isArray(parsed)){ snackSets = parsed; }
@@ -1764,7 +1805,7 @@ function renderMenuIngTable(){
       renderMenuItems();
       scheduleMenuIngSave();
     });
-    el.addEventListener('change', ()=>{ clearTimeout(menuIngSaveTimer); saveMenuIngRows(); });
+    el.addEventListener('change', ()=>{ flush(menuIngPart); });
   });
 
   tbody.querySelectorAll('.del-btn').forEach(btn=>{
@@ -1784,21 +1825,11 @@ $('addMenuIngRowBtn').addEventListener('click', ()=>{
   scheduleMenuIngSave();
 });
 
-let menuIngSaveTimer = null;
-let menuIngDirty = false;
-async function saveMenuIngRows(){
-  try{ await window.storage.set('jamwon-tea-menu-ingredients-v1', JSON.stringify(menuIngRows)); menuIngDirty = false; markSaved(); }
-  catch(e){ markSaveFailed(); }
-}
-function scheduleMenuIngSave(){
-  clearTimeout(menuIngSaveTimer);
-  menuIngDirty = true;
-  markSaving();
-  menuIngSaveTimer = setTimeout(saveMenuIngRows, 500);
-}
+function scheduleMenuIngSave(){ schedule(menuIngPart); }
+
 async function loadMenuIngRows(){
   try{
-    const result = await window.storage.get('jamwon-tea-menu-ingredients-v1');
+    const result = menuIngPart.base;
     if(result && result.value){
       const parsed = JSON.parse(result.value);
       if(Array.isArray(parsed)){ menuIngRows = parsed; }
@@ -2025,8 +2056,8 @@ $('menuItemsBody').addEventListener('input', (e)=>{
 });
 $('menuItemsBody').addEventListener('change', (e)=>{
   if(!e.target.matches('[data-field]')) return;
-  clearTimeout(menuItemSaveTimer);
-  saveMenuItems();
+  flush(menuItemPart);
+
 });
 // 재료 검색 콤보박스 — focusin(전체 목록)/input(타이핑 필터)/mousedown(선택 확정)/focusout(되돌림)
 // 팝업이 document.body에 떠있는 공용 레이어라, 팝업 위 클릭을 받는 mousedown만
@@ -2099,21 +2130,11 @@ $('addMenuItemBtn').addEventListener('click', ()=>{
   renderMenuItems();
 });
 
-let menuItemSaveTimer = null;
-let menuItemDirty = false;
-async function saveMenuItems(){
-  try{ await window.storage.set('jamwon-tea-menu-items-v1', JSON.stringify(menuItems)); menuItemDirty = false; markSaved(); }
-  catch(e){ markSaveFailed(); }
-}
-function scheduleMenuItemSave(){
-  clearTimeout(menuItemSaveTimer);
-  menuItemDirty = true;
-  markSaving();
-  menuItemSaveTimer = setTimeout(saveMenuItems, 500);
-}
+function scheduleMenuItemSave(){ schedule(menuItemPart); }
+
 async function loadMenuItems(){
   try{
-    const result = await window.storage.get('jamwon-tea-menu-items-v1');
+    const result = menuItemPart.base;
     if(result && result.value){
       const parsed = JSON.parse(result.value);
       if(Array.isArray(parsed)){ menuItems = parsed; }
@@ -2246,7 +2267,7 @@ function renderBlendTable(){
       scheduleSave();
       computeAll();
     });
-    el.addEventListener('change', ()=>{ clearTimeout(saveTimer); saveState(); });
+    el.addEventListener('change', ()=>{ flush(statePart); });
   });
 
   tbody.querySelectorAll('.del-btn').forEach(btn=>{
@@ -2353,30 +2374,16 @@ function computeAll(){
   $('recommend-order').textContent = fmt(recommend, 2);
 }
 
-let saveTimer = null;
-let stateDirty = false;
-function scheduleSave(){
-  clearTimeout(saveTimer);
-  stateDirty = true;
-  markSaving();
-  saveTimer = setTimeout(saveState, 500);
-}
-
-async function saveState(){
-  try{
-    const state = {weeklyDays: $('weeklyDays').value, bufferWeeks: $('bufferWeeks').value, jamwon:{}, blendRows: blendRows};
-    fields.forEach(f=>{ state.jamwon[f] = $(s+'-'+f).value; });
-    await window.storage.set('jamwon-tea-ledger-inputs-v3', JSON.stringify(state));
-    stateDirty = false;
-    markSaved();
-  }catch(e){
-    markSaveFailed();
-  }
+function scheduleSave(){ schedule(statePart); }
+function readState(){
+  const state = {weeklyDays: $('weeklyDays').value, bufferWeeks: $('bufferWeeks').value, jamwon:{}, blendRows: blendRows};
+  fields.forEach(f=>{ state.jamwon[f] = $(s+'-'+f).value; });
+  return state;
 }
 
 async function loadState(){
   try{
-    const result = await window.storage.get('jamwon-tea-ledger-inputs-v3');
+    const result = statePart.base;
     if(!result) return;
     const state = JSON.parse(result.value);
     if(state.weeklyDays !== undefined) $('weeklyDays').value = state.weeklyDays;
@@ -2386,7 +2393,7 @@ async function loadState(){
         if(state.jamwon[f] !== undefined) $(s+'-'+f).value = state.jamwon[f];
       });
     }
-    if(Array.isArray(state.blendRows) && state.blendRows.length){
+    if(Array.isArray(state.blendRows)){
       blendRows = state.blendRows;
       // 예전엔 "이름__구매처" 문자열을 구매처 선택 키로 썼음(비교표에서 이름만 살짝
       // 고쳐도 링크가 끊기던 원인) — id 기반으로 옮기면서, 남아있는 예전 형식은
@@ -2406,66 +2413,62 @@ async function loadState(){
 
 document.querySelectorAll('.inp, #weeklyDays, #bufferWeeks').forEach(el=>{
   el.addEventListener('input', ()=>{ renderBlendTable(); computeAll(); scheduleSave(); });
-  el.addEventListener('change', ()=>{ clearTimeout(saveTimer); saveState(); });
+  el.addEventListener('change', ()=>{ flush(statePart); });
 });
 
-// 디바운스(0.5초) 저장 대기 중에 탭을 닫거나 다른 탭/앱으로 전환하면 그 사이 입력이
-// 날아갈 수 있어서, 화면이 숨겨지거나 페이지를 떠날 때는 대기 중인 저장을 바로 실행함.
-// ⚠️ 이 탭에서 실제로 고친(dirty) 데이터만 저장함 — 예전엔 무조건 다 저장해서,
-// 같은 브라우저에 이 페이지를 두 개 이상 탭으로 열어둔 경우 아무것도 안 건드린
-// 뒤쪽(오래된) 탭이 배경으로 가거나 닫힐 때도 자기가 불러온 시점의 낡은 값을
-// 그대로 다시 써버려서, 다른 탭에서 방금 저장한 내용이 조용히 덮어써져 사라지는
-// 버그가 있었음(구매처 연락처 등에서 "분명 저장했는데 없어진다"로 나타남).
-// 이 탭에서 그 데이터를 안 건드렸으면(dirty 아니면) 절대 다시 쓰지 않음.
-function flushAllSaves(){
-  if(compareDirty){ clearTimeout(compareSaveTimer); saveCompareRows(); }
-  if(vendorDirty){ clearTimeout(vendorSaveTimer); saveVendorContacts(); }
-  if(snackDirty){ clearTimeout(snackSaveTimer); saveSnackRows(); }
-  if(snackSetDirty){ clearTimeout(snackSetSaveTimer); saveSnackSets(); }
-  if(menuIngDirty){ clearTimeout(menuIngSaveTimer); saveMenuIngRows(); }
-  if(menuItemDirty){ clearTimeout(menuItemSaveTimer); saveMenuItems(); }
-  if(stateDirty){ clearTimeout(saveTimer); saveState(); }
-}
+// 500ms 대기 중이거나 요청 중인 표만 처리한다. 한 표의 실패가 다른 표의 성공에 가려지지 않는다.
+function flushAllSaves(){ return Promise.all(parts.map(flush)); }
+window.addEventListener('beforeunload',e=>{
+  if(!ready || !parts.some(dirty)) return;
+  flushAllSaves();
+  e.preventDefault();
+  e.returnValue='';
+});
+
 window.addEventListener('pagehide', flushAllSaves);
 window.addEventListener('blur', flushAllSaves);
 document.addEventListener('visibilitychange', function(){
   if(document.visibilityState === 'hidden') flushAllSaves();
 });
 
-// ── 수동 저장 버튼 ── 자동저장(디바운스+change+flush)은 그대로 두고,
-// 그걸 못 믿겠거나 지금 바로 확인하고 싶을 때 누르면 dirty 여부와 상관없이
-// 지금 이 탭이 가진 모든 데이터를 즉시 저장함(사용자가 직접 누른 명시적
-// 행동이라 dirty 체크로 걸러야 하는 "탭을 안 건드렸는데 자동으로 덮어쓰는"
-// 상황이 아님).
-async function saveEverythingNow(){
-  clearTimeout(compareSaveTimer); await saveCompareRows();
-  clearTimeout(vendorSaveTimer); await saveVendorContacts();
-  clearTimeout(snackSaveTimer); await saveSnackRows();
-  clearTimeout(snackSetSaveTimer); await saveSnackSets();
-  clearTimeout(menuIngSaveTimer); await saveMenuIngRows();
-  clearTimeout(menuItemSaveTimer); await saveMenuItems();
-  clearTimeout(saveTimer); await saveState();
-}
-const manualSaveBtn = $('manualSaveBtn');
-if(manualSaveBtn){
-  manualSaveBtn.addEventListener('click', async ()=>{
-    manualSaveBtn.disabled = true;
-    const original = manualSaveBtn.textContent;
-    manualSaveBtn.textContent = '저장 중...';
+manualSaveBtn.addEventListener('click', async ()=>{
+  manualSaveBtn.disabled=true;
+  const hadChanges=parts.some(dirty);
+  await flushAllSaves();
+  showSaveStatus();
+  if(!parts.some(dirty)){
+    manualSaveBtn.textContent=hadChanges ? '✓ 저장됨' : '변경사항 없음';
+    setTimeout(showSaveStatus,1400);
+  }
+  manualSaveBtn.disabled=false;
+});
+$('backupChanges').onclick=$('legacyCopy').onclick=downloadChanges;
+$('undoSave').onclick=async ()=>{
+  if(parts.some(dirty)) return alert('미저장 입력이 있어요. 먼저 저장 상태를 확인해 주세요.');
+  const choices=[];
+  for(const p of parts){
     try{
-      await saveEverythingNow();
-      manualSaveBtn.textContent = '✅ 저장됨';
-      manualSaveBtn.classList.add('saved');
-    }catch(e){
-      manualSaveBtn.textContent = '⚠ 저장 실패';
-    }
-    setTimeout(()=>{
-      manualSaveBtn.textContent = original;
-      manualSaveBtn.classList.remove('saved');
-      manualSaveBtn.disabled = false;
-    }, 1400);
-  });
-}
+      const undo=JSON.parse(sessionStorage.getItem('undo:'+p.key));
+      if(undo && undo.after===p.base?.updated_at) choices.push({p,undo});
+    }catch(e){}
+  }
+  if(!choices.length) return alert('이 탭에서 되돌릴 수 있는 이전 서버 값이 없어요.');
+  const menu=choices.map(({p},i)=>(i+1)+'. '+p.title).join('\n');
+  const choice=choices[Number(prompt('직전 저장을 되돌릴 표 번호를 입력하세요.\n'+menu))-1];
+  if(!choice || !confirm(choice.p.title+' 표 전체를 직전 저장 상태로 되돌릴까요? 공유 장부에 반영됩니다.')) return;
+  const {p,undo}=choice;
+  document.querySelector('.wrap').inert=true;
+  manualSaveBtn.disabled=true;
+  try{
+    const next=new Date(Math.max(Date.now(),Date.parse(undo.after)+1)).toISOString();
+    const res=await chaSb.from('cha_store').update({value:JSON.parse(undo.previous.value),updated_at:next})
+      .eq('key',p.key).eq('updated_at',undo.after).select('updated_at').maybeSingle();
+    if(res.error) throw res.error;
+    if(!res.data) return alert('다른 곳에서 이미 수정했어요. 되돌리지 않았습니다. 새로고침해 주세요.');
+    location.reload();
+  }catch(e){ alert('되돌리기 결과를 확인하지 못했어요. 새로고침해 주세요.'); }
+  finally{ document.querySelector('.wrap').inert=false; manualSaveBtn.disabled=false; }
+};
 
 // Cmd/Ctrl+S — 브라우저 기본 "다른 이름으로 저장" 대신 수동 저장 버튼과 똑같이 동작
 document.addEventListener('keydown', function(e){
@@ -3185,6 +3188,8 @@ const atlasFinder = makeFinder({
 });
 
 (async function init(){
+  await loadBook();
+  document.querySelector('.wrap').hidden=false;
   // 구매처 비교표를 먼저 불러와야 loadState()의 구매처 링크 마이그레이션이 정확히 맞음
   await loadCompareRows();
   await loadVendorContacts();
@@ -3211,8 +3216,18 @@ const atlasFinder = makeFinder({
   await restoreActiveTab('ledgerTabs', 'jamwon-active-subtab-ledger-v1');
   await restoreActiveTab('guideTabs', 'jamwon-active-subtab-guide-v1');
   syncSubtabsStickyOffset();
-  $('saveStatus').textContent = ' ';
-})();
+  $('loadingBook').hidden=true;
+  $('legacyCopy').hidden=!parts.some(p=>p.legacy!=null);
+  document.querySelector('.wrap').inert=false;
+  ready=true;
+  manualSaveBtn.disabled=false;
+  showSaveStatus();
+  flushAllSaves();
+})().catch(()=>{
+  document.querySelector('.wrap').hidden=true;
+  $('loadingBook').innerHTML='공유 장부를 확인하지 못해 편집을 잠시 멈췄어요. <button onclick="location.reload()">다시 불러오기</button>';
+});
+
 </script>
 </body>
 </html>
