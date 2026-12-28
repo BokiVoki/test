@@ -274,7 +274,7 @@ def _post_with_retry(url: str, json_body: dict, timeout: int, max_retries: int =
     return resp
 
 
-def write_notes_batch(files: dict, commit_msg: str = "") -> str | None:
+def write_notes_batch(files: dict, commit_msg: str = "", *, expected_head: str | None = None) -> str | None:
     """여러 마크다운 파일을 한 커밋으로 올린다(Git Data API: blob들→tree→commit→ref).
     files={경로: 내용}. 비어있으면 아무 요청도 안 하고 None.
     반환: 새 커밋 sha(성공 시) / None(파일 없음)."""
@@ -286,6 +286,8 @@ def write_notes_batch(files: dict, commit_msg: str = "") -> str | None:
     if r.status_code != 200:
         raise RuntimeError(f"브랜치 조회 실패 ({r.status_code}): {r.text[:200]}")
     base_commit_sha = r.json()["object"]["sha"]
+    if expected_head and base_commit_sha != expected_head:
+        raise RuntimeError("동기화 중 볼트가 수정되어 저장을 보류합니다. 다음 실행 때 재확인합니다.")
 
     rc = requests.get(f"{_API}/repos/{repo}/git/commits/{base_commit_sha}", headers=_headers(), timeout=15)
     if rc.status_code != 200:
