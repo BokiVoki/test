@@ -18,7 +18,6 @@ from . import figma_client
 from . import haru_app
 from . import archive_app
 from . import observations_app
-from . import expense_sheet
 from . import webpush_notify
 from . import gcal
 from .mode_prompts import MODE_NAMES
@@ -47,7 +46,6 @@ _pending_archive_memo: dict[int, str] = {}   # chat_id → entry_id (메모 입�
 _pending_archive_rate: dict[int, str] = {}   # chat_id → entry_id (평점 입력 대기)
 _pending_search: dict[int, bool] = {}        # chat_id → 검색 키워드 입력 대기
 _pending_add_entry: dict[int, dict] = {}     # chat_id → {step, title, type, author, year}
-_pending_receipt: dict[int, dict] = {}       # chat_id → {date, amount, items, order_no, card, purpose}
 _processed_msg_ids: set[int] = set()  # 웹훅 재전송 중복 방지
 _last_selected_entry_id: Optional[str] = None  # 최근 선택한 작품 ID
 
@@ -902,12 +900,6 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _auth(update):
         return
 
-    # 캡션에 '영수증'이 있으면 쿠팡 영수증 정산 플로우로 분기 (아카이브 사진메모와 분리)
-    caption = update.message.caption or ""
-    if "영수증" in caption:
-        await _handle_receipt_photo(update, context)
-        return
-
     from . import drive_client as _drive
 
     if not _drive.is_configured():
@@ -964,190 +956,6 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"[Drive에서 보기]({drive_url})",
         parse_mode="Markdown",
         reply_markup=_archive_action_keyboard(entry_id),
-    )
-
-
-# ── 쿠팡 법인카드 영수증 캡쳐 → 'HG 사용 내역' 시트 자동 기입 ──────────────
-
-def _receipt_card_keyboard() -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(f"{c} {info['buyer']} ({info['biz']})", callback_data=f"rcpt:card:{c}")]
-        for c, info in expense_sheet.CARD_INFO.items()
-    ]
-    rows.append([InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")])
-    return InlineKeyboardMarkup(rows)
-
-
-def _receipt_purpose_keyboard() -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton(p, callback_data=f"rcpt:purpose:q{i}")]
-            for i, p in enumerate(expense_sheet.PURPOSE_QUICK)]
-    rows.append([InlineKeyboardButton("📂 더보기", callback_data="rcpt:more")])
-    rows.append([InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")])
-    return InlineKeyboardMarkup(rows)
-
-
-def _receipt_purpose_all_keyboard() -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton(p, callback_data=f"rcpt:purpose:a{i}")]
-            for i, p in enumerate(expense_sheet.PURPOSE_ALL)]
-    rows.append([InlineKeyboardButton("‹ 뒤로", callback_data="rcpt:back")])
-    return InlineKeyboardMarkup(rows)
-
-
-def _receipt_summary_text(state: dict, extra: str = "") -> str:
-    lines = [
-        "📦 **쿠팡 영수증 인식 완료**",
-        f"날짜: {state.get('date') or '?'}",
-        f"구매물품: {state.get('items') or '?'}",
-        f"금액: {state.get('amount'):,}원" if state.get('amount') else "금액: ?",
-    ]
-    if extra:
-        lines.append("")
-        lines.append(extra)
-    return "\n".join(lines)
-
-
-async def _handle_receipt_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """사진 캡션에 '영수증'이 있을 때: 비전으로 날짜/금액/구매물품을 읽고
-    카드·목적을 버튼으로 받아 'HG 사용 내역' 시트에 바로 기입."""
-    chat_id = update.message.chat_id
-    await update.message.chat.send_action("typing")
-
-    photo = update.message.photo[-1]
-    tg_file = await context.bot.get_file(photo.file_id)
-    file_bytes = bytes(await tg_file.download_as_bytearray())
-
-    now_kst = _now_kst()
-    data = claude_client.extract_receipt(file_bytes, now_kst.strftime("%Y-%m-%d %H:%M"))
-    del file_bytes  # 사진 원본은 분석에만 쓰고 더 안 들고 있음
-
-    if not data.get("is_receipt"):
-        await update.message.reply_text(
-            "🤔 쿠팡 영수증으로 안 보여요. 결제 확인 화면이 잘 나오게 다시 캡쳐해서 보내주세요."
-        )
-        return
-    if not data.get("date") or not data.get("amount"):
-        await update.message.reply_text(
-            "🤔 날짜나 금액을 읽지 못했어요. 더 선명하게 캡쳐해서 다시 보내주세요."
-        )
-        return
-
-    _pending_receipt[chat_id] = {
-        "date": data["date"],
-        "amount": int(data["amount"]),
-        "items": data.get("items_summary") or "",
-        "order_no": data.get("order_no") or "",
-        "card": None,
-        "purpose": None,
-    }
-    await update.message.reply_text(
-        _receipt_summary_text(_pending_receipt[chat_id], "카드를 선택해주세요 👇"),
-        parse_mode="Markdown",
-        reply_markup=_receipt_card_keyboard(),
-    )
-
-
-async def _handle_receipt_callback(query, data: str):
-    chat_id = query.message.chat_id
-    state = _pending_receipt.get(chat_id)
-
-    if data == "rcpt:cancel":
-        _pending_receipt.pop(chat_id, None)
-        await query.edit_message_text("❌ 취소했어요.")
-        return
-
-    if state is None:
-        await query.answer("세션이 만료됐어요. 영수증 사진을 다시 보내주세요.", show_alert=True)
-        return
-
-    if data.startswith("rcpt:card:"):
-        state["card"] = data.split(":", 2)[2]
-        await query.edit_message_text(
-            _receipt_summary_text(state, "목적을 선택해주세요 👇"),
-            parse_mode="Markdown",
-            reply_markup=_receipt_purpose_keyboard(),
-        )
-        return
-
-    if data == "rcpt:more":
-        await query.edit_message_reply_markup(reply_markup=_receipt_purpose_all_keyboard())
-        return
-
-    if data == "rcpt:back":
-        await query.edit_message_reply_markup(reply_markup=_receipt_purpose_keyboard())
-        return
-
-    if data.startswith("rcpt:purpose:"):
-        code = data.split(":", 2)[2]
-        if code.startswith("q"):
-            state["purpose"] = expense_sheet.PURPOSE_QUICK[int(code[1:])]
-        else:
-            state["purpose"] = expense_sheet.PURPOSE_ALL[int(code[1:])]
-        await _finalize_receipt(query, chat_id, state)
-        return
-
-    if data == "rcpt:confirm_dup":
-        await _write_receipt_row(query, chat_id, state)
-        return
-
-
-async def _finalize_receipt(query, chat_id: int, state: dict):
-    """카드+목적이 다 정해진 뒤 — 중복 의심 건이면 한 번 더 확인받고, 아니면 바로 기입."""
-    try:
-        d = datetime.strptime(state["date"], "%Y-%m-%d").date()
-        ws = expense_sheet.get_worksheet(d)
-        last_row = expense_sheet.find_next_row(ws)
-        dup = expense_sheet.find_possible_duplicate(ws, last_row, state["date"], state["amount"])
-    except Exception as e:
-        _pending_receipt.pop(chat_id, None)
-        await query.edit_message_text(f"❌ 시트 확인 중 오류가 났어요: {e}")
-        return
-
-    if dup:
-        await query.edit_message_text(
-            _receipt_summary_text(
-                state,
-                f"⚠️ {dup['row']}행에 같은 날짜·금액의 쿠팡 내역이 이미 있어요\n"
-                f"(기존: {dup['item'] or '?'})\n\n그래도 추가할까요?",
-            ),
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("✅ 그래도 추가", callback_data="rcpt:confirm_dup"),
-                 InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")],
-            ]),
-        )
-        return
-
-    await _write_receipt_row(query, chat_id, state)
-
-
-async def _write_receipt_row(query, chat_id: int, state: dict):
-    try:
-        d = datetime.strptime(state["date"], "%Y-%m-%d").date()
-        ws = expense_sheet.get_worksheet(d)
-        row = expense_sheet.find_next_row(ws)
-        expense_sheet.append_expense_row(
-            ws, row,
-            iso_date=state["date"], card=state["card"], items=state["items"],
-            purpose=state["purpose"], amount=state["amount"], order_no=state["order_no"],
-        )
-    except Exception as e:
-        await query.edit_message_text(f"❌ 시트 입력 중 오류가 났어요: {e}")
-        return
-    finally:
-        _pending_receipt.pop(chat_id, None)
-
-    info = expense_sheet.CARD_INFO[state["card"]]
-    gid = ws.id
-    await query.edit_message_text(
-        "✅ **쿠팡 영수증 입력 완료**\n"
-        f"{expense_sheet.month_tab_name(d)} 탭 {row}행\n"
-        f"날짜: {state['date']}\n"
-        f"카드: {info['label']} · 사업장: {info['biz']} · 구매자: {info['buyer']}\n"
-        f"구매물품: {state['items']}\n"
-        f"목적: {state['purpose']}\n"
-        f"금액: {state['amount']:,}원\n\n"
-        f"[시트에서 보기]({expense_sheet.spreadsheet_url(gid)})",
-        parse_mode="Markdown",
     )
 
 
@@ -1222,11 +1030,6 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ── 리마인더 완료 / 재알람 버튼 ──
     if data.startswith("remind:"):
         await _handle_remind_callback(query, data)
-        return
-
-    # ── 쿠팡 영수증 정산(카드/목적 선택) 버튼 ──
-    if data.startswith("rcpt:"):
-        await _handle_receipt_callback(query, data)
         return
 
     # ── 작품 종류 선택 버튼 ──

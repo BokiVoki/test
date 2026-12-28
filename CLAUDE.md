@@ -9,6 +9,7 @@
 |---|---|---|---|
 | **일정 비서봇** | 텔레그램 봇. 할일/알람/리마인더/아카이브/생리주기/구글캘린더 | Railway (BOT_ROLE 미설정) + Google Sheets | ✅ 운영 중 |
 | **인박스봇** | 텔레그램 봇. 링크/생각/사진/쇼핑/책을 옵시디언 볼트로 자동 정리 | Railway (BOT_ROLE=inbox) + GitHub 볼트 `BokiVoki/obsidian-vault`(Private) | ✅ 운영 중 (Books/Inbox/Shopping 폴더에 커밋 중). 남은 건 옵시디언 앱에서 볼트 열기(Obsidian Git) |
+| **직장용 봇** | 텔레그램 봇(세 번째, 독립). 쿠팡 법인카드 영수증 정산으로 시작, 다른 직장 업무 기능 추가 예정 | Railway (BOT_ROLE=expense) + Google Sheets | 🧪 코드 작성 완료, 배포·실기기 확인 전 — `EXPENSE_BOT_TOKEN` 발급+Railway 세 번째 서비스 생성 필요 |
 | **하루(Haru) 웹앱** | 개인 업무 할일 대시보드 (미니멀·딥그린) + 그림공부(작가별 그림 태그 상속) | **Cloudflare** + Supabase, 그림은 옵시디언에도 미러링 | ✅ 운영 중 (`webapp/index.html`, `haru.lolcv1294.workers.dev`) |
 | **하루 로그** | 카메라로 찍은 사진/영상+캡션을 일별로 쌓는 개인 기록(모바일=카메라 첫화면·브이로그/블로그, 데스크톱=사진 업로드만) | Cloudflare + Supabase, 하루앱과 같은 로그인 계정 | ✅ 1차 완료 (`webapp/log.html`, `haru.lolcv1294.workers.dev/log`) |
 | **향료 노트** | 조향 원료(향료 노트) DB + 블렌딩 레시피 실험 기록 + 조향 백과 | Cloudflare + Supabase, 하루앱과 같은 로그인 계정 | ✅ 1차 완료 (`webapp/aroma.html`, `haru.lolcv1294.workers.dev/aroma`) |
@@ -27,7 +28,6 @@
   - **하루앱 주머니 던지기**: `앱 <내용> [마감]` → 하루 웹앱 주머니(Supabase todos, `bucket='inbox'`)로 바로 저장 (`bot/haru_app.py`). 끝에 붙은 날짜(오늘/내일/모레/글피, 요일, `M/D`·`M.D`·`M-D`, `M월 D일`)를 `parse_pocket_due`로 떼어 due로 저장. 환경변수: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `HARU_OWNER_ID`, (선택 `HARU_WORKSPACE`, 기본 '일')
   - **구글 캘린더 일정**: 끝에 **`구캘`=캘린더만**, **`구할`=캘린더+하루앱 둘 다**(`_create_schedule(also_app)`), 앞에 `일정 `=캘린더만. 예: `출장 8/6-8/8 구캘`, `회의 8/6 구할` (`bot/gcal.py`, `parse_schedule`). 기간 `8/6-8/8`·`8월6일-8월8일`, 단일 `8/6`/`8월 3일`/오늘·내일, 시간 `8/6 14:00`(1시간). 서비스계정(GOOGLE_CREDENTIALS_JSON) 재사용 — **셋업**: Calendar API 사용설정 + 내 캘린더를 서비스계정 client_email에 '일정 변경'으로 공유 + env `GOOGLE_CALENDAR_ID`(기본캘린더면 내 gmail). **캘린더 + 하루앱 동시**: 성공 시 `haru_app.add_to_pocket(bucket='inbox', due=시작일, endd=종료일)`로 하루앱 주머니+캘린더에도 표시(기간이면 제목에 `~` + `todos.endd`로 캘린더에 시작~종료 쫙). 실패/미연결이면 답장에 이유 표시.
   - **하루앱 11시 체크인**: 매일 11:00(KST) 전용 메시지로 오늘 추천(우선순위순 `haru_app.list_open`)+마감(`list_due`)을 쏨 (`send_haru_daily`, `scheduler.send_haru_daily_job`, main.py UTC 02:00). 즉시 확인: `추천`/`체크인` 텍스트. 마감만: `마감` 텍스트 또는 `/deadlines`. (브리핑엔 합치지 않음)
-  - **쿠팡 법인카드 영수증 정산(2026-12-28)**: "결제내역 캡쳐본 넣으면 카드번호 지정해서 자동으로 시트에 들어가게 할 수 있냐"는 요청 — 기존에 채팅창에 매번 붙여넣던 "쿠팡 법인카드 사용내역 정산 프롬프트"(PDF 전체 대조용)를 참고해, **사진 캡쳐 1건씩** 처리하는 가벼운 버전으로 구현. 사진 **캡션에 "영수증"**이 있으면(`photo_handler`가 기존 아카이브 사진메모 로직보다 먼저 분기) 비전(`claude_client.extract_receipt`, gpt-5)으로 날짜·금액·구매물품(브랜드/옵션 생략, 수량만 표기, 확인 안 되는 수량은 추정 금지, 묶음이면 "외" — 원래 프롬프트의 "4. 구매물품 작성 방식" 규칙 그대로)·주문번호를 읽고, **카드**(3950 이희은/한강, 2983 정주리/한강바 — 버튼)→**목적**(쿠팡 영수증에 제일 흔한 매장 소모품/칵테일 원재료/직원 식대 및 복리후생비 3개 빠른 버튼 + "📂 더보기"로 시트 목적 드롭다운 전체 16종) 순서로 인라인 버튼을 눌러 확정하면 **"2026 HG 사용 내역"** 구글시트(`bot/expense_sheet.py`, env `HG_EXPENSE_SHEET_ID`, 기본값이 그 시트 id)의 **그 결제일이 속한 월 탭**(`{월}월`)에 바로 한 행을 기입함 — 날짜를 추출한 시점에 대상 월 탭을 정하므로 "해당 월 시트만 작업, 전월 제외" 원칙과 자연히 맞음. **같은 서비스계정(GOOGLE_CREDENTIALS_JSON, Calendar·Archive와 이미 공유된 그 계정) 재사용** — 이 시트도 그 계정 이메일에 편집자 권한으로 공유해둬야 동작(안 해두면 "시트 입력 중 오류" 메시지로 안내됨). **빈 행 찾기**: B(일자)열을 헤더(8행) 다음부터 훑어 처음 비어있는 행에만 씀(`find_next_row`) — 시트 더 아래쪽에 남아있는 지난달 잔여 데이터 등과 안 섞이게 "데이터가 끊기는 첫 빈 줄" 기준으로 찾음(전체 열의 마지막 값 기준 아님). **중복 의심 경고**: 같은 날짜+같은 금액+구매처가 "쿠팡"인 기존 행이 있으면 그 행 번호·내용을 보여주고 "그래도 추가" 확인을 한 번 더 받음(`find_possible_duplicate`) — PDF 대량 대조와 달리 1건씩 들어오는 캡쳐라 승인번호 기반 정밀 대조 대신 이 정도 휴리스틱으로 충분하다고 판단. **A열(HY 체크박스)·I/J(취소)·L(비고)은 안 건드리고 비워둠**(수기 확인/예외 처리용). 완료 메시지에 입력된 행 번호+시트 링크(`#gid=`)를 같이 줌. 인라인 버튼 콜백은 `rcpt:` 접두사로 기존 `callback_handler`(undo:/remind:/pomo:/arc:/addtype: 와 같은 디스패치 패턴, `_pending_receipt[chat_id]` 상태 — `_pending_add_entry`와 같은 패턴)에 얹고 `main.py`의 콜백 패턴 정규식에 추가. **사진 원본은 분석에만 쓰고 저장 안 함**(원래 프롬프트 8번 "영수증 원본·추출 데이터를 별도 파일로 저장하지 않는다" 원칙 — 메모리에서도 추출 직후 바로 버림). 헤드리스로 돌릴 수 없는 영역(실제 Google Sheets 쓰기·실제 비전 호출)이라 `find_next_row`/`find_possible_duplicate`/`append_expense_row`의 순수 로직만 gspread Worksheet를 흉내낸 가짜 객체로 단위 검증(스크래치패드, 세션 한정) — **실제 캡쳐 사진으로 카드/목적 버튼까지 끝까지 가는 흐름은 배포 후 실기기에서 확인 필요**.
 - **최근 수정/버그픽스**
   - `cancel_alarms` 오발동 방지 (프롬프트 강화)
   - "모든 알람 취소"에 되돌리기 버튼 추가
@@ -84,7 +84,20 @@
 - **연결 상태**: ✅ 이미 연결됨. 볼트 = `BokiVoki/obsidian-vault`(Private), Railway 두 번째 서비스(`BOT_ROLE=inbox`)에서 커밋 중. env: `INBOX_BOT_TOKEN`, `VAULT_REPO`, `GITHUB_TOKEN`, `BOT_ROLE=inbox`, (공유: `OPENAI_API_KEY`, `TELEGRAM_USER_ID`)
   - **남은 것**: 옵시디언 앱에서 그 볼트를 열어 보기 (GitHub Desktop으로 clone → 폴더를 볼트로 열기 → 자동 업데이트는 **Obsidian Git** 플러그인)
 
-## 3. 하루(Haru) 웹앱 (`webapp/index.html`)
+## 3. 직장용 봇 (`expense_bot/`, 2026-12-28 신설)
+
+- **왜 별도 봇인가**: 처음엔 쿠팡 법인카드 영수증 정산 기능을 기존 일정비서봇(`bot/`)에 캡션 트리거("영수증")로 얹었었는데, "아니 이것을.. 새로운! 봇을 만들고 싶다. 직장용"이라는 요청으로 **완전히 독립된 세 번째 텔레그램 봇**으로 다시 분리함 — 일정비서봇에 있던 영수증 코드(`bot/expense_sheet.py`, `bot/claude_client.extract_receipt`, `handlers.py`의 `rcpt:` 콜백 전부)는 삭제하고 `expense_bot/`으로 옮김. 지금은 영수증 정산 하나뿐이지만 "나중에 추후 추가 예정"이라고 확인받아, 이후 다른 직장(한강/한강바 매장 운영) 업무 기능들이 이 봇 하나에 계속 쌓일 걸 전제로 구조를 잡음(일정비서봇·인박스봇과 똑같이 `BOT_ROLE`로 구분되는 Railway 세 번째 서비스).
+- **엔트리**: `python start.py` → `BOT_ROLE=expense`면 `expense_bot.main` 실행 (`start.py`에 `elif role == "expense"` 분기 추가, 일정비서봇/인박스봇과 같은 패턴)
+- **쿠팡 법인카드 영수증 정산**: "결제내역 캡쳐본 넣으면 카드번호 지정해서 자동으로 시트에 들어가게 할 수 있냐"는 원래 요청 그대로 — 채팅창에 매번 붙여넣던 "쿠팡 법인카드 사용내역 정산 프롬프트"(PDF 전체 대조용)를 참고해, **사진 캡쳐 1건씩** 처리하는 가벼운 버전. 이 봇은 영수증 기능 전용이라 **캡션 없이 사진만 보내면 바로 인식**(일정비서봇에 있을 때는 아카이브 사진메모와 분리하려고 "영수증" 캡션이 필요했지만, 독립 봇이 되면서 그 구분이 필요 없어져 제거). 비전(`expense_bot.claude_client.extract_receipt`, gpt-5, 독립 모듈 — `bot/claude_client.py`와 완전히 무관)으로 날짜·금액·구매물품(브랜드/옵션 생략, 수량만 표기, 확인 안 되는 수량은 추정 금지, 묶음이면 "외" — 원래 프롬프트의 "구매물품 작성 방식" 규칙 그대로)·주문번호를 읽고, **카드**(3950 이희은/한강, 2983 정주리/한강바 — 버튼)→**목적**(쿠팡 영수증에 제일 흔한 매장 소모품/칵테일 원재료/직원 식대 및 복리후생비 3개 빠른 버튼 + "📂 더보기"로 시트 목적 드롭다운 전체 16종) 순서로 인라인 버튼을 눌러 확정하면 **"2026 HG 사용 내역"** 구글시트(`expense_bot/expense_sheet.py`, env `HG_EXPENSE_SHEET_ID`, 기본값이 그 시트 id)의 **그 결제일이 속한 월 탭**(`{월}월`)에 바로 한 행을 기입함 — 날짜를 추출한 시점에 대상 월 탭을 정하므로 "해당 월 시트만 작업, 전월 제외" 원칙과 자연히 맞음.
+  - **일정비서봇과 같은 서비스계정(GOOGLE_CREDENTIALS_JSON) 재사용** — Calendar·Archive에 이미 공유된 그 계정을 그대로 씀. 이 시트도 그 계정 이메일에 편집자 권한으로 공유해둬야 동작(안 해두면 "시트 입력 중 오류" 메시지로 안내됨).
+  - **빈 행 찾기**: B(일자)열을 헤더(8행) 다음부터 훑어 처음 비어있는 행에만 씀(`find_next_row`) — 시트 더 아래쪽에 남아있는 지난달 잔여 데이터 등과 안 섞이게 "데이터가 끊기는 첫 빈 줄" 기준으로 찾음(전체 열의 마지막 값 기준 아님).
+  - **중복 의심 경고**: 같은 날짜+같은 금액+구매처가 "쿠팡"인 기존 행이 있으면 그 행 번호·내용을 보여주고 "그래도 추가" 확인을 한 번 더 받음(`find_possible_duplicate`) — PDF 대량 대조와 달리 1건씩 들어오는 캡쳐라 승인번호 기반 정밀 대조 대신 이 정도 휴리스틱으로 충분하다고 판단.
+  - **A열(HY 체크박스)·I/J(취소)·L(비고)은 안 건드리고 비워둠**(수기 확인/예외 처리용). 완료 메시지에 입력된 행 번호+시트 링크(`#gid=`)를 같이 줌.
+  - **사진 원본은 분석에만 쓰고 저장 안 함**(원래 프롬프트 "영수증 원본·추출 데이터를 별도 파일로 저장하지 않는다" 원칙 — 메모리에서도 추출 직후 바로 버림).
+  - 헤드리스로 돌릴 수 없는 영역(실제 Google Sheets 쓰기·실제 비전 호출)이라 `find_next_row`/`find_possible_duplicate`/`append_expense_row`의 순수 로직만 gspread Worksheet를 흉내낸 가짜 객체로 단위 검증(스크래치패드, 세션 한정) — **실제 캡쳐 사진으로 카드/목적 버튼까지 끝까지 가는 흐름은 배포 후 실기기에서 확인 필요**.
+- **연결 상태**: 🧪 코드 작성·커밋 완료, 아직 배포 전. **필요한 설정**: ① @BotFather로 새 봇 발급 → `EXPENSE_BOT_TOKEN` ② Railway에 세 번째 서비스 생성, `BOT_ROLE=expense` + `EXPENSE_BOT_TOKEN` + (공유) `TELEGRAM_USER_ID`/`OPENAI_API_KEY`/`GOOGLE_CREDENTIALS_JSON` + `HG_EXPENSE_SHEET_ID`(선택, 기본값 있음) ③ '2026 HG 사용 내역' 시트를 그 서비스계정 이메일에 편집자로 공유.
+
+## 4. 하루(Haru) 웹앱 (`webapp/index.html`)
 
 - **스택**: 단일 HTML 파일 + Supabase (DB+Auth) + Netlify 호스팅. 빌드 없음.
 - **디자인**: 미니멀·샤프, 엑셀st 표, 라이트/다크. **포인트 컬러 — 스카이블루 + 버건디(2026-09-23, 호크니풍으로 교체)**: "키 컬러가 못생긴 초록 같다 · 스카이 블루와 버건디를 데이비드 호크니적으로"라는 요청으로 딥 포레스트 그린(`#2C6A46`)을 교체. `--accent`(주 포인트, 호크니 풀장st 시안블루) `#0E76AC`/dark `#5FB4E6` · `--accent-2`(버건디, 버튼 hover·캘린더 일정 글자색·토스트 "되돌리기" 링크에 씀) `#7A2743`/dark `#E58FA6`(다크에선 읽히게 로즈톤으로 밝힘) · `--accent-wash`(연한 하늘색 배경 틴트) `#E3F1F9`/dark `#10202B`. **토큰 3개(`--accent`/`--accent-2`/`--accent-wash`)가 `:root` 세 곳(기본·`prefers-color-scheme:dark`·`[data-theme]`)에만 있고 나머지 CSS는 전부 이 변수를 참조**하는 구조라 하드코딩된 초록 hex가 그 3곳 6줄 말고는 전혀 없었음 — 값만 바꿔서 앱 전체가 한 번에 재색칠됨(로직·레이아웃 변경 없음). `/cha`(찻잎 장부)는 하루앱과 의도적으로 분리된 페이지라 안 건드림.
@@ -401,7 +414,7 @@
 
 ---
 
-## 4. 그림공부 (하루앱 새 탭 + 옵시디언 미러링)
+## 5. 그림공부 (하루앱 새 탭 + 옵시디언 미러링)
 
 - **뭐냐**: 작가별로 그림(작품)을 쌓아 공부하는 기능. 작가 태그를 달면 그 작가의 모든 그림에 자동 상속(합산)되고, 태그를 누르면 무드보드처럼 관련 그림이 다 모여 보임.
 - **어디**: 하루앱(`webapp/index.html`) 탭 `그림공부` (`data-tab="art"`). Supabase가 원본, 옵시디언은 봇이 주기적으로 미러링(한쪽 방향, 옵시디언→하루앱 반영은 안 됨).
@@ -416,7 +429,7 @@
 
 ---
 
-## 5. 하루 로그 (`webapp/log.html`, 2026-09-28 신설)
+## 6. 하루 로그 (`webapp/log.html`, 2026-09-28 신설)
 
 - **뭐냐**: 카메라로 찍은 사진/영상 + 캡션을 그날그날 자동으로 쌓아두는 일별 기록 앱. `/cha`처럼 **하루앱과 별도의 독립 페이지**(단일 HTML, 빌드 없음, `haru.lolcv1294.workers.dev/log` — Cloudflare가 `.html` 확장자를 자동으로 생략해줘서 `/cha`와 똑같이 동작)지만, `/cha`와 달리 **로그인이 필요**(개인적인 사진/영상이라 링크만으로 공개하면 위험 — 질문해서 확인받음). **하루앱과 완전히 같은 Supabase 계정**을 씀 — `createClient`의 `storageKey`를 하루앱과 똑같이 `'haru_session'`으로 맞춰서, 같은 브라우저에서 하루앱에 이미 로그인돼 있으면 `/log`도 로그인 화면 없이 바로 들어가짐(같은 오리진의 localStorage를 공유하는 원리).
 - **디자인 — 레트로 디지캠(Y2K, "뉴진스st")(2026-09-28)**: "디자인은 좀 레트로하게…(뉴진스적인)"이라는 요청. 하루앱 본체의 차분한 톤과는 **이 페이지만 일부러 다르게** 독립적으로 꾸밈 — 사진/영상 로그 앱이라는 장르 자체가 옛날 디지털카메라 감성과 잘 맞아서, 카메라 앱이 늘 하던 걸 그대로 살림. 크림색 배경 + 굵은 검정 테두리 + 하드 섀도(블러 없이 딱 떨어지는 Y2K 스티커st) + 빨간 포인트, UI 글자는 픽셀폰트 Galmuri. **2026-09-30에 "구닥앱처럼"으로 톤이 완전히 바뀜(아래 참고) — 이 항목의 하드섀도·빨간 포인트·Galmuri 설명은 지금은 옛 버전**, 디지캠 각인 날짜(`.logstamp`)·비디오 컨트롤바 겹침 방지 같은 구조적 결정은 그대로 유지됨.
@@ -504,7 +517,7 @@
 
 ---
 
-## 6. 향료 노트 (`webapp/aroma.html`, 2026-10-11 신설)
+## 7. 향료 노트 (`webapp/aroma.html`, 2026-10-11 신설)
 
 - **뭐냐**: 조향(퍼퓸·블렌딩) 원료 노트를 기록해두는 개인 DB. "메뉴단가 탭"(`/cha`)이 찻잎·다과 재료의 단가 계산기였다면, 이건 향료 원료 자체의 특성(원산지·학명·관찰 메모)과 그 원료들을 섞어 만드는 블렌딩 레시피의 실험 기록을 쌓는 용도 — `/cha`·`/log`처럼 **하루앱과 별도의 독립 페이지**(단일 HTML, 빌드 없음, `haru.lolcv1294.workers.dev/aroma`)지만, 개인 연구 노트 성격이 강해서 `/log`와 같이 **로그인이 필요**(공개 안 함, 확인받고 결정). **하루앱과 완전히 같은 Supabase 계정**을 씀 — `createClient`의 `storageKey`를 `'haru_session'`으로 맞춰서 하루앱·로그에 이미 로그인돼 있으면 `/aroma`도 로그인 화면 없이 바로 들어가짐.
 - **디자인**: 하루앱과 같은 브랜드 컬러(스카이블루 `--accent`+버건디 `--accent-2`)를 그대로 가져오되, 배경은 `/cha`st 연구 노트 느낌에 맞게 중성적인 아이보리 톤(`--bg:#F6F3EC`)으로 따로 둠. 라이트/다크 둘 다 지원(다른 앱들과 같은 `prefers-color-scheme`+`[data-theme]` 패턴), 제목류는 Noto Serif KR.
@@ -586,7 +599,7 @@
 
 ## 배포 / 인프라 메모
 
-- **Railway**: 봇 2개(일정봇 / 인박스봇). Procfile `worker: python start.py`, `BOT_ROLE`로 구분. **웹 푸시 발송하려면 일정봇 서비스에 `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`(+ 이미 있는 `SUPABASE_URL`/`SUPABASE_SERVICE_KEY`/`HARU_OWNER_ID`)를 추가로 넣어야 함** — 안 넣으면 `푸시테스트` 명령이 "웹 푸시가 아직 설정 안 됐어요"라고 안내함.
+- **Railway**: 봇 3개(일정봇 / 인박스봇 / 직장용봇, `BOT_ROLE=expense`는 2026-12-28 추가 — 아직 Railway에 세 번째 서비스 생성 전). Procfile `worker: python start.py`, `BOT_ROLE`로 구분. **웹 푸시 발송하려면 일정봇 서비스에 `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`(+ 이미 있는 `SUPABASE_URL`/`SUPABASE_SERVICE_KEY`/`HARU_OWNER_ID`)를 추가로 넣어야 함** — 안 넣으면 `푸시테스트` 명령이 "웹 푸시가 아직 설정 안 됐어요"라고 안내함.
 - **Cloudflare (하루 웹앱 호스팅)**: `haru.lolcv1294.workers.dev`. `main` 브랜치 push → 자동배포. `wrangler.toml`(repo 루트)이 `webapp/` 폴더를 정적 사이트(Workers Static Assets)로 배포(`npx wrangler deploy`, assets-only). **Netlify에서 이사함**(무료 크레딧 소진으로 production deploy 멈춰서). ⚠️ 예전 Netlify는 개발 브랜치를 봤지만 Cloudflare는 `main`을 봄 → 웹앱 배포하려면 `main`에도 push해야 함.
 - **Google**: `GOOGLE_CREDENTIALS_JSON`(서비스계정), `GOOGLE_DRIVE_FOLDER_ID`(사진), `SPREADSHEET_ID`.
 - **개발 브랜치**: 세션마다 `claude/...`로 새로 생기는 임시 브랜치에서 작업 후 `main`으로 fast-forward push. `claude/content-archive-bot-xv3nx`는 예전에 쓰던 봇 개발용 브랜치였는데 10/11에 이미 `main`에 전부 합쳐진 뒤로는 더 안 씀(죽은 브랜치, GitHub엔 남아있지만 참조 안 함).
@@ -595,7 +608,7 @@
 ## 자주 하는 작업 (how-to)
 
 - **웹앱 고치기**: `webapp/index.html` 수정 → 개발 브랜치 + `main` 둘 다 push → Cloudflare 자동 반영 (`haru.lolcv1294.workers.dev`)
-- **봇 고치기**: `bot/` 또는 `inbox_bot/` 수정 → push → Railway 자동 재배포
+- **봇 고치기**: `bot/`, `inbox_bot/` 또는 `expense_bot/` 수정 → push → Railway 자동 재배포
 - **메모리 갱신**: 뭔가 구조가 바뀌면 이 `CLAUDE.md`도 같이 고칠 것
 
 ## 다음 할 일 (백로그)
