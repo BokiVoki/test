@@ -170,10 +170,12 @@ class SheetsClient:
         # id → row index 맵 미리 생성
         id_to_row = {row[0]: i for i, row in enumerate(rows[1:], start=2) if row and row[0]}
         batch_data = []
+        matched = []
         for entry in entries:
             entry.date_updated = today
             i = id_to_row.get(entry.id)
             if i:
+                matched.append(entry)
                 batch_data.append({
                     "range": f"A{i}:P{i}",
                     "values": [entry.to_row()],
@@ -181,7 +183,7 @@ class SheetsClient:
         if batch_data:
             sheet.batch_update(batch_data, value_input_option="USER_ENTERED")
         self._invalidate_cache()
-        archive_app.batch_upsert(entries)
+        archive_app.batch_upsert(matched)
         return len(batch_data)
 
     def get_recent(
