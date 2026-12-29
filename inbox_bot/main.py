@@ -355,7 +355,7 @@ async def _migrate_art(update):
         return
     await update.message.reply_text("🎨 그림공부를 옵시디언에 동기화할게요…")
     try:
-        a, w = await asyncio.to_thread(art_sync.sync_art)
+        a, w = await _run_mirror("그림공부", art_sync.sync_art)
     except Exception as e:
         await update.message.reply_text(f"❌ 동기화 실패: {e}")
         return
@@ -395,12 +395,35 @@ async def _import_artists(update):
     await update.message.reply_text(msg)
 
 
+_sync_status = {}
+
+
+async def _run_mirror(label, fn):
+    try:
+        result = await asyncio.to_thread(fn)
+    except Exception as exc:
+        _sync_status[label] = f"{_now_kst():%m/%d %H:%M} 실패 ({type(exc).__name__})"
+        raise
+    _sync_status[label] = f"{_now_kst():%m/%d %H:%M} 완료 · 변경 {sum(result)}개"
+    return result
+
+
+async def sync_status_handler(update, context):
+    if not _authorized(update):
+        return
+    lines = ["하루 → 옵시디언 | 한국 시간 · 봇 재시작 이후"]
+    for label, module in (("그림공부", art_sync), ("메모", memo_sync), ("아카이브", archive_sync)):
+        default = "실행 대기" if module.is_configured() else "연결 설정 필요"
+        lines.append(f"{label} · {_sync_status.get(label, default)}")
+    await update.message.reply_text("\n".join(lines))
+
+
 async def _periodic_art_sync(context: ContextTypes.DEFAULT_TYPE):
     """20분마다 조용히 자동 동기화(바뀐 게 있을 때만 커밋, 텔레그램 알림은 안 보냄)."""
     if not art_sync.is_configured():
         return
     try:
-        a, w = await asyncio.to_thread(art_sync.sync_art)
+        a, w = await _run_mirror("그림공부", art_sync.sync_art)
         if a or w:
             logger.info(f"그림공부 자동 동기화: 작가 {a}개 · 그림 {w}개")
     except Exception as e:
@@ -418,7 +441,7 @@ async def _migrate_memos(update):
         return
     await update.message.reply_text("📝 메모를 옵시디언에 동기화할게요… 개수가 많으면 좀 걸려요.")
     try:
-        n_notes, n_hubs = await asyncio.to_thread(memo_sync.sync_memos)
+        n_notes, n_hubs = await _run_mirror("메모", memo_sync.sync_memos)
     except Exception as e:
         await update.message.reply_text(f"❌ 동기화 실패: {e}")
         return
@@ -443,7 +466,7 @@ async def _migrate_archive(update):
         return
     await update.message.reply_text("📚 아카이브를 옵시디언에 동기화할게요… 개수가 많으면 몇 분 걸려요.")
     try:
-        n_notes, n_hubs = await asyncio.to_thread(archive_sync.sync_archive)
+        n_notes, n_hubs = await _run_mirror("아카이브", archive_sync.sync_archive)
     except Exception as e:
         await update.message.reply_text(f"❌ 동기화 실패: {e}")
         return
@@ -462,7 +485,7 @@ async def _periodic_memo_sync(context: ContextTypes.DEFAULT_TYPE):
     if not memo_sync.is_configured():
         return
     try:
-        n_notes, n_hubs = await asyncio.to_thread(memo_sync.sync_memos)
+        n_notes, n_hubs = await _run_mirror("메모", memo_sync.sync_memos)
         if n_notes or n_hubs:
             logger.info(f"메모 자동 동기화: 노트 {n_notes}개 · 허브 {n_hubs}개")
     except Exception as e:
@@ -474,7 +497,7 @@ async def _periodic_archive_sync(context: ContextTypes.DEFAULT_TYPE):
     if not archive_sync.is_configured():
         return
     try:
-        n_notes, n_hubs = await asyncio.to_thread(archive_sync.sync_archive)
+        n_notes, n_hubs = await _run_mirror("아카이브", archive_sync.sync_archive)
         if n_notes or n_hubs:
             logger.info(f"아카이브 자동 동기화: 노트 {n_notes}개 · 허브 {n_hubs}개")
     except Exception as e:
@@ -1068,6 +1091,7 @@ def main():
 
     app.add_handler(CommandHandler("start", start_handler))
     app.add_handler(CommandHandler("help", start_handler))
+    app.add_handler(CommandHandler("syncstatus", sync_status_handler))
     app.add_handler(CommandHandler("today", today_handler))
     app.add_handler(CommandHandler("find", find_handler))
     app.add_handler(CommandHandler("shopping", shopping_handler))

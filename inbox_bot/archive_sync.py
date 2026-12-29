@@ -20,9 +20,8 @@
 import os
 from collections import Counter
 
-import requests
 
-from . import capture, vault
+from . import capture, vault, mirror
 
 
 def _base_url(raw: str) -> str:
@@ -61,14 +60,7 @@ def is_configured() -> bool:
 
 
 def _get(table: str, select: str) -> list:
-    resp = requests.get(
-        f"{SUPABASE_URL}/rest/v1/{table}",
-        headers={"apikey": SERVICE_KEY, "Authorization": f"Bearer {SERVICE_KEY}"},
-        params=[("select", select), ("owner", f"eq.{OWNER_ID}")],
-        timeout=15,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    return mirror.rows(SUPABASE_URL, SERVICE_KEY, OWNER_ID, table, select)
 
 
 def _tags(raw: str) -> list:
@@ -141,6 +133,7 @@ def _archive_note(a: dict, hub_links: list) -> str:
     return "\n".join(lines)
 
 
+@mirror.serialized
 def sync_archive() -> tuple:
     """하루앱 콘텐츠 아카이브를 옵시디언 노트로 미러링(종류·작가 허브 링크 포함).
     바뀐 노트+새 허브가 있으면 한 커밋으로 올림. 반환: (갱신한 노트 수, 새로 만든 허브 수)."""
@@ -155,26 +148,17 @@ def sync_archive() -> tuple:
     )
     author_counts = Counter((a.get("author") or "").strip() for a in rows if (a.get("author") or "").strip())
 
-    existing = vault.existing_shas(FOLDER)
-    changed = {}
+    snapshot = mirror.Snapshot()
     used_hubs = set()
     for a in rows:
         hub_links = _hub_links_for(a, author_counts)
         used_hubs.update(h for h in hub_links if vault.safe_hub_name(h))
         fname = _basename(a) + ".md"
         content = _archive_note(a, hub_links)
-        if existing.get(fname) != vault.blob_sha(content):
-            changed[f"{FOLDER}/{fname}"] = content
+        snapshot.note(f"{FOLDER}/{fname}", content)
 
-    existing_hubs = vault.existing_shas("Hubs")
-    new_hubs = sorted(h for h in used_hubs if f"{h}.md" not in existing_hubs)
-    for h in new_hubs:
-        changed[f"Hubs/{h}.md"] = vault.hub_note_content(h)
-
-    if changed:
-        vault.write_notes_batch(
-            changed,
-            commit_msg=f"archive sync: {len(rows)}개 점검, 허브 {len(new_hubs)}개 추가",
-        )
-    n_notes = len(changed) - len(new_hubs)
-    return n_notes, len(new_hubs)
+    n_notes = len(snapshot.changes)
+    snapshot.hubs(used_hubs)
+    n_hubs = len(snapshot.changes) - n_notes
+    snapshot.commit(f"archive sync: 노트 {n_notes}개 변경, 허브 {n_hubs}개 추가")
+    return n_notes, n_hubs

@@ -998,11 +998,7 @@ async def migrate_archive_fields_handler(update: Update, context: ContextTypes.D
 
 
 async def sync_archive_to_haru_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """/sync_archive_to_haru — 아카이브 전체(기존 기록 포함)를 하루앱 Supabase로 한 번에 복사.
-
-    앞으로 새로 추가/수정/삭제하는 건 자동으로 같이 반영되니(archive_app 거울복사),
-    이 명령은 처음 한 번 기존 기록을 옮길 때만 쓰면 됨. 여러 번 눌러도 안전(덮어쓰기).
-    """
+    """시트 항목 중 하루앱에 없는 ID만 추가한다."""
     if not _auth(update):
         return
     if not archive_app.is_configured():
@@ -1011,10 +1007,15 @@ async def sync_archive_to_haru_handler(update: Update, context: ContextTypes.DEF
             "HARU_OWNER_ID 가 이미 있다면(주머니 던지기용으로 이미 넣었을 거예요) 그대로 쓰여요."
         )
         return
-    await update.message.reply_text("⏳ 아카이브를 하루앱으로 옮기는 중...")
-    entries = _sheets.get_all_entries(force=True)
-    archive_app.batch_upsert(entries)
-    await update.message.reply_text(f"✅ {len(entries)}개 항목을 하루앱 아카이브 탭으로 옮겼어요!")
+    try:
+        entries = _sheets.get_all_entries(force=True)
+        ok = archive_app.batch_upsert(entries, missing_only=True)
+    except Exception:
+        ok = False
+    if ok:
+        await update.message.reply_text(f"✅ 시트 {len(entries)}개를 확인했어요. 하루앱에 이미 있는 ID는 그대로 두고 없는 항목만 추가했어요.")
+    else:
+        await update.message.reply_text("⚠️ 복사 완료를 확인하지 못했어요. 시트와 하루앱 연결을 확인하고 다시 시도해 주세요.")
 
 
 async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
