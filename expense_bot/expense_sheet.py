@@ -1,4 +1,4 @@
-"""쿠팡 법인카드 영수증 캡쳐 → '2026 HG 사용 내역' 구글시트 자동 기입.
+"""법인카드 영수증 캡쳐 → '2026 HG 사용 내역' 구글시트 자동 기입.
 
 bot/sheets.py(Archive 전용 스프레드시트)와는 완전히 다른 스프레드시트 —
 같은 서비스계정(GOOGLE_CREDENTIALS_JSON, Calendar·Archive와 이미 공유된 그 계정)을
@@ -28,7 +28,7 @@ CARD_INFO = {
     "2983": {"label": "2983(정주리)", "biz": "한강바", "buyer": "정주리"},
 }
 
-# 쿠팡 영수증에서 가장 자주 쓰는 목적 — 빠른 버튼 3개
+# 영수증에서 가장 자주 쓰는 목적 — 빠른 버튼 3개
 PURPOSE_QUICK = ["매장 소모품", "칵테일 원재료", "직원 식대 및 복리후생비"]
 
 # 시트 '목적' 열 드롭다운 전체 목록 (더보기용)
@@ -39,7 +39,6 @@ PURPOSE_ALL = [
     "도서", "피저스 비용",
 ]
 
-MERCHANT = "쿠팡"
 HEADER_ROW = 8  # 1-indexed. 이 행이 열 제목, frozen
 FIRST_DATA_ROW = HEADER_ROW + 1
 
@@ -95,14 +94,16 @@ def _day_matches(sheet_date_text: str, iso_date: str) -> bool:
         d = datetime.strptime(iso_date, "%Y-%m-%d").date()
     except (ValueError, TypeError):
         return False
+    if (sheet_date_text or "").strip() == iso_date:
+        return True
     m = re.search(r"(\d+)\s*월\s*(\d+)\s*일", sheet_date_text or "")
     if not m:
         return False
     return int(m.group(1)) == d.month and int(m.group(2)) == d.day
 
 
-def find_possible_duplicate(ws: gspread.Worksheet, last_row: int, iso_date: str, amount: int) -> Optional[dict]:
-    """같은 날짜 + 같은 금액 + 구매처=쿠팡인 기존 행이 있으면 그 내용을 반환."""
+def find_possible_duplicate(ws: gspread.Worksheet, last_row: int, iso_date: str, amount: int, merchant: str = "") -> Optional[dict]:
+    """날짜와 금액이 같고 구매처가 같거나 한쪽이 비어 있으면 확인한다."""
     if last_row <= FIRST_DATA_ROW:
         return None
     rows = ws.get(f"B{FIRST_DATA_ROW}:N{last_row - 1}")
@@ -111,7 +112,7 @@ def find_possible_duplicate(ws: gspread.Worksheet, last_row: int, iso_date: str,
         if len(row) < 7:
             continue
         b, f_merchant, h_amount = row[0], row[4] if len(row) > 4 else "", row[6]
-        if MERCHANT not in (f_merchant or ""):
+        if merchant and f_merchant.strip() and merchant.casefold() != f_merchant.strip().casefold():
             continue
         try:
             h_num = int((h_amount or "0").replace(",", ""))
@@ -123,11 +124,16 @@ def find_possible_duplicate(ws: gspread.Worksheet, last_row: int, iso_date: str,
 
 
 def append_expense_row(ws: gspread.Worksheet, row: int, *, iso_date: str, card: str,
-                        items: str, purpose: str, amount: int, order_no: str = "") -> None:
+                        items: str, purpose: str, amount: int, order_no: str = "", merchant: str = "") -> None:
     info = CARD_INFO[card]
     # B~N, 1-indexed row. A(HY 체크박스)는 손대지 않고 비워둠(수기 확인용 체크라 자동으로 안 채움).
+    # USER_ENTERED에서 이미지 판독 문자열이 수식으로 실행되지 않도록 한다.
+    def literal(value):
+        return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+
     values = [
-        iso_date, info["label"], info["biz"], items, MERCHANT, purpose, amount,
-        "", "", info["buyer"], "", order_no, "",
+        iso_date, info["label"], info["biz"], literal(items), literal(merchant), purpose, amount,
+        "", "", info["buyer"], "", literal(order_no), "",
     ]
     ws.update(f"B{row}:N{row}", [values], value_input_option="USER_ENTERED")
+
