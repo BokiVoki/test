@@ -56,7 +56,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "💼 직장용 봇\n\n"
         "지금은 이것 하나예요:\n"
-        "📦 영수증이나 주문·배송조회 화면을 사진으로 보내주세요. 구매처가 안 보이면 빈칸으로 둬요.\n"
+        "📦 영수증이나 주문·배송조회 화면을 사진으로 보내주세요. 구매처가 안 보이면 빈칸으로 둬요.\n품목명을 바꾸려면 목적 선택 전에 ‘품목명 수정’을 누르고 새 이름을 보내주세요.\n"
         "'2026 HG 사용 내역' 시트에 저장하려면 카드와 목적을 골라주세요.\n\n"
         "앞으로 다른 직장 업무 기능도 여기에 추가될 예정이에요.",
     )
@@ -64,11 +64,16 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ── 법인카드 영수증 캡쳐 → 'HG 사용 내역' 시트 자동 기입 ──────────────
 
+def _edit_row():
+    return [InlineKeyboardButton("✏️ 품목명 수정", callback_data="rcpt:edit")]
+
+
 def _receipt_card_keyboard() -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(f"{c} {info['buyer']} ({info['biz']})", callback_data=f"rcpt:card:{c}")]
         for c, info in expense_sheet.CARD_INFO.items()
     ]
+    rows.append(_edit_row())
     rows.append([InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")])
     return InlineKeyboardMarkup(rows)
 
@@ -77,6 +82,7 @@ def _receipt_purpose_keyboard() -> InlineKeyboardMarkup:
     rows = [[InlineKeyboardButton(p, callback_data=f"rcpt:purpose:q{i}")]
             for i, p in enumerate(expense_sheet.PURPOSE_QUICK)]
     rows.append([InlineKeyboardButton("📂 더보기", callback_data="rcpt:more")])
+    rows.append(_edit_row())
     rows.append([InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")])
     return InlineKeyboardMarkup(rows)
 
@@ -84,6 +90,7 @@ def _receipt_purpose_keyboard() -> InlineKeyboardMarkup:
 def _receipt_purpose_all_keyboard() -> InlineKeyboardMarkup:
     rows = [[InlineKeyboardButton(p, callback_data=f"rcpt:purpose:a{i}")]
             for i, p in enumerate(expense_sheet.PURPOSE_ALL)]
+    rows.append(_edit_row())
     rows.append([InlineKeyboardButton("‹ 뒤로", callback_data="rcpt:back")])
     return InlineKeyboardMarkup(rows)
 
@@ -93,7 +100,7 @@ def _receipt_summary_text(state: dict, extra: str = "") -> str:
         "📦 영수증 인식 완료",
         f"날짜: {state.get('date') or '?'}",
         f"구매처: {state.get('merchant') or '빈칸으로 저장'}",
-        f"구매물품: {state.get('items') or '?'}",
+        f"품목명: {state.get('items') or '?'}",
         f"금액: {state.get('amount'):,}원" if state.get('amount') else "금액: ?",
     ]
     if state.get("item_price"):
@@ -136,7 +143,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    _pending_receipt[chat_id] = {
+    state = {
         "date": data["date"],
         "amount": int(data["amount"]),
         "merchant": data.get("merchant", ""),
@@ -146,11 +153,46 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "card": None,
         "purpose": None,
     }
-    sent = await update.message.reply_text(
-        _receipt_summary_text(_pending_receipt[chat_id], "카드를 선택해주세요 👇"),
-        reply_markup=_receipt_card_keyboard(),
-    )
-    _pending_receipt[chat_id]["message_id"] = sent.message_id
+    text, keyboard = _review(state)
+    sent = await update.message.reply_text(text, reply_markup=keyboard)
+    state["message_id"] = sent.message_id
+    _pending_receipt[chat_id] = state
+
+
+def _review(state):
+    if state.get("confirm"):
+        return _receipt_summary_text(state, state["warning"] + f"{state['amount']:,}원을 시트에 저장할까요?"), InlineKeyboardMarkup([
+            _edit_row(),
+            [InlineKeyboardButton("✅ 이 금액으로 저장", callback_data="rcpt:confirm_dup"),
+             InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")],
+        ])
+    if state["card"]:
+        keyboard = _receipt_purpose_all_keyboard if state.get("more") else _receipt_purpose_keyboard
+        return _receipt_summary_text(state, "목적을 선택해주세요 👇"), keyboard()
+    return _receipt_summary_text(state, "카드를 선택해주세요 👇"), _receipt_card_keyboard()
+
+
+async def item_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not _auth(update):
+        return
+    message = update.message
+    state = _pending_receipt.get(message.chat_id)
+    if not state or not state.get("editing"):
+        return
+    reply = message.reply_to_message
+    if reply and reply.message_id != state["message_id"]:
+        return
+    if not reply and message.chat.type != "private":
+        return
+    items = message.text.strip()
+    if not items or len(items) > 300:
+        await message.reply_text("품목명을 1~300자로 입력해 주세요.")
+        return
+    updated = dict(state, items=items, editing=False)
+    text, keyboard = _review(updated)
+    sent = await message.reply_text("✏️ 품목명을 수정했어요.\n" + text, reply_markup=keyboard)
+    updated["message_id"] = sent.message_id
+    _pending_receipt[message.chat_id] = updated
 
 
 async def _finalize_receipt(query, chat_id: int, state: dict):
@@ -169,16 +211,9 @@ async def _finalize_receipt(query, chat_id: int, state: dict):
         warning = (f"⚠️ {dup['row']}행에 같은 날짜·금액의 내역이 있어요.\n"
                    f"(기존: {dup['item'] or '?'})\n" if dup else "")
         state["confirm"] = True
-        await query.edit_message_text(
-            _receipt_summary_text(
-                state,
-                warning + f"{state['amount']:,}원을 시트에 저장할까요?",
-            ),
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("✅ 이 금액으로 저장", callback_data="rcpt:confirm_dup"),
-                 InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")],
-            ]),
-        )
+        state["warning"] = warning
+        text, keyboard = _review(state)
+        await query.edit_message_text(text, reply_markup=keyboard)
         return
 
     await _write_receipt_row(query, chat_id, state)
@@ -208,7 +243,7 @@ async def _write_receipt_row(query, chat_id: int, state: dict):
         f"날짜: {state['date']}\n"
         f"카드: {info['label']} · 사업장: {info['biz']} · 구매자: {info['buyer']}\n"
         f"구매처: {state['merchant'] or '빈칸'}\n"
-        f"구매물품: {state['items']}\n"
+        f"품목명: {state['items']}\n"
         f"목적: {state['purpose']}\n"
         f"금액: {state['amount']:,}원\n\n"
         f"시트에서 보기 {expense_sheet.spreadsheet_url(gid)}",
@@ -233,6 +268,24 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("❌ 취소했어요.")
         return
 
+    if data == "rcpt:edit" and not state.get("editing"):
+        prompt = "새 품목명을 보내주세요." if query.message.chat.type == "private" else "이 메시지에 답장으로 새 품목명을 보내주세요."
+        await query.edit_message_text(
+            _receipt_summary_text(state, prompt + "\n여러 품목은 한 번에 입력해 주세요. 예) 라임 3, 우유 2"),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("기존 품목명 유지", callback_data="rcpt:keep")],
+                [InlineKeyboardButton("❌ 전체 취소", callback_data="rcpt:cancel")],
+            ]),
+        )
+        state["editing"] = True
+        return
+    if state.get("editing"):
+        if data == "rcpt:keep":
+            text, keyboard = _review(state)
+            await query.edit_message_text(text, reply_markup=keyboard)
+            state["editing"] = False
+        return
+
     if data.startswith("rcpt:card:"):
         state["card"] = data.split(":", 2)[2]
         await query.edit_message_text(
@@ -242,10 +295,12 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if data == "rcpt:more":
+        state["more"] = True
         await query.edit_message_reply_markup(reply_markup=_receipt_purpose_all_keyboard())
         return
 
     if data == "rcpt:back":
+        state["more"] = False
         await query.edit_message_reply_markup(reply_markup=_receipt_purpose_keyboard())
         return
 
@@ -273,6 +328,7 @@ def main():
     app.add_handler(CommandHandler("start", start_handler))
     app.add_handler(CommandHandler("help", start_handler))
     app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, item_handler))
     app.add_handler(CallbackQueryHandler(callback_handler, pattern=r"^rcpt:"))
 
     logger.info("직장용 봇 시작")
