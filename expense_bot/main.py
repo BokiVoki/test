@@ -5,9 +5,10 @@
 - EXPENSE_BOT_TOKEN   : @BotFather 로 새로 발급한 세 번째 봇 토큰
 - TELEGRAM_USER_ID    : 본인만 사용하도록 제한 (다른 두 봇과 공유 가능)
 - OPENAI_API_KEY      : 영수증 비전 인식용 (다른 봇들과 공유 가능)
-- GOOGLE_CREDENTIALS_JSON : '2026 HG 사용 내역' 시트 쓰기용 서비스계정
+- GOOGLE_CREDENTIALS_JSON : '연도별 HG 사용 내역' 시트 쓰기용 서비스계정
   (Calendar·Archive에 이미 쓰는 그 계정을 재사용 — 이 시트에도 편집자로 공유해둬야 함)
-- HG_EXPENSE_SHEET_ID : 선택, 기본값은 '2026 HG 사용 내역' 시트
+- HG_EXPENSE_SHEET_ID : 2026년 기존 파일 설정
+- HG_EXPENSE_SHEET_ID_YYYY : 연도별 파일 ID. 미등록 연도와 없는 월 탭에는 쓰지 않음
 """
 import logging
 import os
@@ -57,7 +58,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "💼 직장용 봇\n\n"
         "지금은 이것 하나예요:\n"
         "📦 영수증이나 주문·배송조회 화면을 사진으로 보내주세요. 구매처가 안 보이면 빈칸으로 둬요.\n품목명을 바꾸려면 목적 선택 전에 ‘품목명 수정’을 누르고 새 이름을 보내주세요.\n"
-        "'2026 HG 사용 내역' 시트에 저장하려면 카드와 목적을 골라주세요.\n\n"
+        "'연도별 HG 사용 내역' 시트에 저장하려면 카드와 목적을 골라주세요. 영수증 날짜로 연도와 월을 선택해요.\n\n"
         "앞으로 다른 직장 업무 기능도 여기에 추가될 예정이에요.",
     )
 
@@ -239,14 +240,14 @@ async def _write_receipt_row(query, chat_id: int, state: dict):
     gid = ws.id
     await query.edit_message_text(
         "✅ 영수증 입력 완료\n"
-        f"{expense_sheet.month_tab_name(d)} 탭 {row}행\n"
+        f"{d.year}년 {expense_sheet.month_tab_name(d)} 탭 {row}행\n"
         f"날짜: {state['date']}\n"
         f"카드: {info['label']} · 사업장: {info['biz']} · 구매자: {info['buyer']}\n"
         f"구매처: {state['merchant'] or '빈칸'}\n"
         f"품목명: {state['items']}\n"
         f"목적: {state['purpose']}\n"
         f"금액: {state['amount']:,}원\n\n"
-        f"시트에서 보기 {expense_sheet.spreadsheet_url(gid)}",
+        f"시트에서 보기 {expense_sheet.spreadsheet_url(d, gid)}",
     )
 
 
@@ -324,6 +325,7 @@ def main():
         raise RuntimeError("EXPENSE_BOT_TOKEN 환경변수가 설정되지 않았어요.")
 
     claude_client.check_model()
+    expense_sheet.check_access(_now_kst().date())
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", start_handler))
     app.add_handler(CommandHandler("help", start_handler))

@@ -1,4 +1,4 @@
-"""법인카드 영수증 캡쳐 → '2026 HG 사용 내역' 구글시트 자동 기입.
+"""법인카드 영수증 캡쳐 → '연도별 HG 사용 내역' 구글시트 자동 기입.
 
 bot/sheets.py(Archive 전용 스프레드시트)와는 완전히 다른 스프레드시트 —
 같은 서비스계정(GOOGLE_CREDENTIALS_JSON, Calendar·Archive와 이미 공유된 그 계정)을
@@ -9,6 +9,7 @@ bot/sheets.py(Archive 전용 스프레드시트)와는 완전히 다른 스프�
   I 전체 취소 | J 부분 취소 | K 구매자 | L 비고 | M 일괄 주문 번호 | N 수량
 """
 import json
+import logging
 import os
 import re
 from datetime import date, datetime
@@ -56,13 +57,19 @@ def _get_client() -> gspread.Client:
     return _client
 
 
-def _spreadsheet_id() -> str:
+def _spreadsheet_id(d: date) -> str:
+    # 기존 단일 파일 설정은 2026년 전용. 미등록 연도는 다른 장부에 쓰지 않는다.
+    configured = os.getenv(f"HG_EXPENSE_SHEET_ID_{d.year}", "").strip()
+    if configured:
+        return configured
+    if d.year != 2026:
+        raise ValueError(f"{d.year}년 사용 내역 파일이 등록되지 않았어요.")
     return os.getenv("HG_EXPENSE_SHEET_ID", "1HXGrknv3zQXd2GX-iu1mJdVcR9u4avLDrdEzx-Bi3Ns")
 
 
-def spreadsheet_url(gid: Optional[str] = None) -> str:
-    base = f"https://docs.google.com/spreadsheets/d/{_spreadsheet_id()}/edit"
-    return f"{base}#gid={gid}" if gid else base
+def spreadsheet_url(d: date, gid: Optional[str] = None) -> str:
+    base = f"https://docs.google.com/spreadsheets/d/{_spreadsheet_id(d)}/edit"
+    return f"{base}#gid={gid}" if gid is not None else base
 
 
 def month_tab_name(d: date) -> str:
@@ -70,12 +77,35 @@ def month_tab_name(d: date) -> str:
 
 
 def get_worksheet(d: date) -> gspread.Worksheet:
-    wb = _get_client().open_by_key(_spreadsheet_id())
+    wb = _get_client().open_by_key(_spreadsheet_id(d))
     name = month_tab_name(d)
     try:
         return wb.worksheet(name)
     except gspread.WorksheetNotFound:
-        raise ValueError(f"'{name}' 탭을 찾지 못했어요 — 시트에 그 달 탭이 아직 없을 수 있어요.")
+        raise ValueError(f"{d.year}년 파일에서 '{name}' 탭을 찾지 못했어요 — 시트에 그 달 탭이 아직 없을 수 있어요.")
+
+
+def check_access(d: date):
+    """시작 시 파일 편집 권한과 월 탭 존재만 확인한다. 셀은 읽거나 쓰지 않는다."""
+    from google.auth.transport.requests import AuthorizedSession
+
+    logger = logging.getLogger(__name__)
+    try:
+        file_id = _spreadsheet_id(d)
+        creds = Credentials.from_service_account_info(json.loads(os.environ["GOOGLE_CREDENTIALS_JSON"]), scopes=SCOPES)
+        with AuthorizedSession(creds) as session:
+            drive = session.get(f"https://www.googleapis.com/drive/v3/files/{file_id}",
+                                params={"fields": "capabilities(canEdit)", "supportsAllDrives": "true"}, timeout=6)
+            editable = drive.json().get("capabilities", {}).get("canEdit") if drive.ok else None
+            sheets = session.get(f"https://sheets.googleapis.com/v4/spreadsheets/{file_id}",
+                                 params={"fields": "sheets(properties(title,gridProperties(columnCount)))"}, timeout=6)
+            tabs = [t["properties"] for t in sheets.json().get("sheets", [])] if sheets.ok else []
+            tab = next((t for t in tabs if t["title"] == month_tab_name(d)), None)
+            logger.info("expense access year=%d month=%d drive=%s edit=%s sheets=%s tab=%s columns=%s",
+                        d.year, d.month, drive.status_code, editable, sheets.status_code,
+                        tab is not None, (tab or {}).get("gridProperties", {}).get("columnCount"))
+    except Exception as exc:
+        logger.warning("expense access year=%d month=%d error=%s", d.year, d.month, type(exc).__name__)
 
 
 def find_next_row(ws: gspread.Worksheet) -> int:
