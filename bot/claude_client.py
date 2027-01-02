@@ -10,8 +10,8 @@ from .mode_prompts import PROMPTS
 
 # 빠른 파싱용(투두/리마인더/아카이브 의도 추출 등)과 대화/요약용 모델을 분리.
 # env로 오버라이드 가능 — 다른 모델로 바꾸고 싶으면 이 두 변수만 바꾸면 됨.
-FAST_MODEL = os.getenv("OPENAI_FAST_MODEL", "gpt-5-mini")
-CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-5")
+FAST_MODEL = os.getenv("OPENAI_FAST_MODEL", "gpt-5.4-mini")
+CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-5.4-mini")
 
 _client: Optional[OpenAI] = None
 
@@ -295,6 +295,11 @@ def parse_cycle_message(text: str, now_str: str) -> dict:
       "note": ""
     }
     """
+    # 조회만 하는 짧은 표현은 모델 장애와 무관하게 처리하고 기록을 변경하지 않는다.
+    query = re.sub(r"\s+", "", text).rstrip("?!？.")
+    if query in {"생리", "생리주기", "월경", "월경주기", "현재주기", "지금몇기야", "내생리주기", "생리주기조회"}:
+        return {"action": "query_status", "date": now_str[:10], "note": ""}
+
     raw = _complete(FAST_MODEL, [{
         "role": "user",
         "content": (
