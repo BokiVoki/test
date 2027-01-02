@@ -10,6 +10,7 @@
 - HG_EXPENSE_SHEET_ID : 2026년 기존 파일 설정
 - HG_EXPENSE_SHEET_ID_YYYY : 연도별 파일 ID. 미등록 연도와 없는 월 탭에는 쓰지 않음
 """
+import asyncio
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -57,7 +58,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "💼 직장용 봇\n\n"
         "지금은 이것 하나예요:\n"
-        "📦 영수증이나 주문·배송조회 화면을 사진으로 보내주세요. 구매처가 안 보이면 빈칸으로 둬요.\n품목명을 바꾸려면 목적 선택 전에 ‘품목명 수정’을 누르고 새 이름을 보내주세요.\n"
+        "📦 영수증이나 주문·배송조회 화면을 사진으로 보내주세요. 구매처가 안 보이면 빈칸으로 둬요.\n구매처는 ‘구매처 선택’에서 변경하거나 비워둘 수 있어요.\n품목명을 바꾸려면 목적 선택 전에 ‘품목명 수정’을 누르고 새 이름을 보내주세요.\n"
         "'연도별 HG 사용 내역' 시트에 저장하려면 카드와 목적을 골라주세요. 영수증 날짜로 연도와 월을 선택해요.\n\n"
         "앞으로 다른 직장 업무 기능도 여기에 추가될 예정이에요.",
     )
@@ -66,7 +67,43 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ── 법인카드 영수증 캡쳐 → 'HG 사용 내역' 시트 자동 기입 ──────────────
 
 def _edit_row():
-    return [InlineKeyboardButton("✏️ 품목명 수정", callback_data="rcpt:edit")]
+    return [InlineKeyboardButton("✏️ 품목명 수정", callback_data="rcpt:edit"),
+            InlineKeyboardButton("🏪 구매처 선택", callback_data="rcpt:shop")]
+
+
+def _merchant_choices(state, private):
+    # 최근 구매처는 본인과의 개인 대화에서만 표시한다.
+    choices = []
+    seen = set()
+    def add(value):
+        name = str(value or "").strip()
+        if name and len(name) <= 100 and name.casefold() not in seen:
+            choices.append(name)
+            seen.add(name.casefold())
+
+    add(state.get("detected_merchant"))
+    add("쿠팡")
+    if private:
+        try:
+            day = datetime.strptime(state["date"], "%Y-%m-%d").date()
+            ws = expense_sheet.get_worksheet(day)
+            for name in reversed(ws.col_values(6)[expense_sheet.FIRST_DATA_ROW - 1:]):
+                add(name)
+                if len(choices) >= 8:
+                    break
+        except Exception as exc:
+            logger.warning("merchant list unavailable type=%s", type(exc).__name__)
+    return choices
+
+
+def _merchant_keyboard(choices):
+    buttons = [InlineKeyboardButton(name, callback_data=f"rcpt:pick:{i}")
+               for i, name in enumerate(choices)]
+    rows = [buttons[i:i+2] for i in range(0, len(buttons), 2)]
+    rows.append([InlineKeyboardButton("✏️ 직접 입력", callback_data="rcpt:custom"),
+                 InlineKeyboardButton("빈칸으로 저장", callback_data="rcpt:blank")])
+    rows.append([InlineKeyboardButton("‹ 기존 구매처 유지", callback_data="rcpt:keep")])
+    return InlineKeyboardMarkup(rows)
 
 
 def _receipt_card_keyboard() -> InlineKeyboardMarkup:
@@ -147,6 +184,7 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     state = {
         "date": data["date"],
         "amount": int(data["amount"]),
+        "detected_merchant": data.get("merchant", ""),
         "merchant": data.get("merchant", ""),
         "item_price": data.get("item_price", False),
         "items": data.get("items_summary") or "",
@@ -178,39 +216,58 @@ async def item_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     message = update.message
     state = _pending_receipt.get(message.chat_id)
-    if not state or not state.get("editing"):
+    if not state or state.get("editing") not in ("items", "merchant"):
         return
     reply = message.reply_to_message
     if reply and reply.message_id != state["message_id"]:
         return
     if not reply and message.chat.type != "private":
         return
-    items = message.text.strip()
-    if not items or len(items) > 300:
-        await message.reply_text("품목명을 1~300자로 입력해 주세요.")
+    field = state["editing"]
+    label, limit = ("구매처", 100) if field == "merchant" else ("품목명", 300)
+    value = message.text.strip()
+    if not value or len(value) > limit:
+        await message.reply_text(f"{label} 입력은 1~{limit}자로 해 주세요.")
         return
-    updated = dict(state, items=items, editing=False)
+    updated = dict(state, editing=False)
+    updated[field] = value
+    if field == "merchant" and not await _refresh_warning(updated, message.reply_text):
+        return
     text, keyboard = _review(updated)
-    sent = await message.reply_text("✏️ 품목명을 수정했어요.\n" + text, reply_markup=keyboard)
+    sent = await message.reply_text(f"✏️ {label} 수정 완료\n" + text, reply_markup=keyboard)
     updated["message_id"] = sent.message_id
     _pending_receipt[message.chat_id] = updated
+
+
+def _duplicate_warning(state):
+    d = datetime.strptime(state["date"], "%Y-%m-%d").date()
+    ws = expense_sheet.get_worksheet(d)
+    last_row = expense_sheet.find_next_row(ws)
+    dup = expense_sheet.find_possible_duplicate(ws, last_row, state["date"], state["amount"], state["merchant"])
+    return (f"⚠️ {dup['row']}행에 같은 날짜·금액의 내역이 있어요.\n"
+            f"(기존: {dup['item'] or '?'})\n" if dup else "")
+
+
+async def _refresh_warning(state, notify):
+    if state.get("confirm"):
+        try:
+            state["warning"] = await asyncio.to_thread(_duplicate_warning, state)
+        except Exception:
+            await notify("중복 확인에 실패했어요. 구매처를 다시 선택하거나 입력해 주세요.")
+            return False
+    return True
 
 
 async def _finalize_receipt(query, chat_id: int, state: dict):
     """카드+목적이 다 정해진 뒤 — 중복 의심 건이면 한 번 더 확인받고, 아니면 바로 기입."""
     try:
-        d = datetime.strptime(state["date"], "%Y-%m-%d").date()
-        ws = expense_sheet.get_worksheet(d)
-        last_row = expense_sheet.find_next_row(ws)
-        dup = expense_sheet.find_possible_duplicate(ws, last_row, state["date"], state["amount"], state["merchant"])
+        warning = _duplicate_warning(state)
     except Exception as e:
         _pending_receipt.pop(chat_id, None)
         await query.edit_message_text(f"❌ 시트 확인 중 오류가 났어요: {e}")
         return
 
-    if dup or state["item_price"]:
-        warning = (f"⚠️ {dup['row']}행에 같은 날짜·금액의 내역이 있어요.\n"
-                   f"(기존: {dup['item'] or '?'})\n" if dup else "")
+    if warning or state["item_price"]:
         state["confirm"] = True
         state["warning"] = warning
         text, keyboard = _review(state)
@@ -269,22 +326,49 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("❌ 취소했어요.")
         return
 
-    if data == "rcpt:edit" and not state.get("editing"):
-        prompt = "새 품목명을 보내주세요." if query.message.chat.type == "private" else "이 메시지에 답장으로 새 품목명을 보내주세요."
+    editing = state.get("editing")
+    if editing and data == "rcpt:keep":
+        text, keyboard = _review(state)
+        await query.edit_message_text(text, reply_markup=keyboard)
+        state["editing"] = False
+        return
+    if not editing and data == "rcpt:shop":
+        choices = await asyncio.to_thread(_merchant_choices, state, query.message.chat.type == "private")
         await query.edit_message_text(
-            _receipt_summary_text(state, prompt + "\n여러 품목은 한 번에 입력해 주세요. 예) 라임 3, 우유 2"),
+            _receipt_summary_text(state, "구매처를 고르거나 직접 입력해 주세요."),
+            reply_markup=_merchant_keyboard(choices),
+        )
+        state.update(editing="choices", choices=choices)
+        return
+    if editing == "choices" and (data == "rcpt:blank" or data.startswith("rcpt:pick:")):
+        merchant = ""
+        if data != "rcpt:blank":
+            code = data.split(":")[-1]
+            if not code.isdecimal() or int(code) >= len(state["choices"]):
+                return
+            merchant = state["choices"][int(code)]
+        updated = dict(state, merchant=merchant, editing=False)
+        if not await _refresh_warning(updated, query.message.reply_text):
+            return
+        text, keyboard = _review(updated)
+        await query.edit_message_text(text, reply_markup=keyboard)
+        state.update(updated)
+        return
+    if (data == "rcpt:edit" and not editing) or (data == "rcpt:custom" and editing == "choices"):
+        is_shop = data == "rcpt:custom"
+        field, label = ("merchant", "구매처") if is_shop else ("items", "품목명")
+        prompt = "" if query.message.chat.type == "private" else "이 메시지에 답장으로 "
+        prompt += "새 구매처를 보내주세요." if is_shop else "새 품목명을 보내주세요.\n여러 품목은 한 번에 입력해 주세요. 예) 라임 3, 우유 2"
+        await query.edit_message_text(
+            _receipt_summary_text(state, prompt),
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("기존 품목명 유지", callback_data="rcpt:keep")],
+                [InlineKeyboardButton(f"기존 {label} 유지", callback_data="rcpt:keep")],
                 [InlineKeyboardButton("❌ 전체 취소", callback_data="rcpt:cancel")],
             ]),
         )
-        state["editing"] = True
+        state["editing"] = field
         return
-    if state.get("editing"):
-        if data == "rcpt:keep":
-            text, keyboard = _review(state)
-            await query.edit_message_text(text, reply_markup=keyboard)
-            state["editing"] = False
+    if editing:
         return
 
     if data.startswith("rcpt:card:"):
