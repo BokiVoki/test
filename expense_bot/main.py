@@ -36,7 +36,10 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-# chat_id → {date, amount, items, order_no, card, purpose} : 영수증 인식 뒤 카드/목적 선택 대기 중
+# 다른 카드로 대체하지 않는다. 명의가 일치하는 카드 한 장만 허용한다.
+_FIXED_CARD, = [key for key, info in expense_sheet.CARD_INFO.items() if info["buyer"] == "이희은"]
+
+# 채팅별로 현재 처리 중인 영수증만 보관한다.
 _pending_receipt: dict[int, dict] = {}
 
 
@@ -58,8 +61,8 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "💼 직장용 봇\n\n"
         "지금은 이것 하나예요:\n"
-        "📦 영수증이나 주문·배송조회 화면을 사진으로 보내주세요. 구매처가 안 보이면 빈칸으로 둬요.\n구매처는 ‘구매처 선택’에서 변경하거나 비워둘 수 있어요.\n품목명을 바꾸려면 목적 선택 전에 ‘품목명 수정’을 누르고 새 이름을 보내주세요.\n"
-        "'연도별 HG 사용 내역' 시트에 저장하려면 카드와 목적을 골라주세요. 영수증 날짜로 연도와 월을 선택해요.\n\n"
+        "📦 영수증이나 주문·배송조회 화면을 사진으로 보내주세요. 사진 설명에 구매처 이름을 적으면 그대로 사용해요. 설명이 없으면 자동으로 읽고 불확실하면 비워둬요.\n구매처는 ‘구매처 선택’에서 변경하거나 비워둘 수 있어요.\n품목명을 바꾸려면 목적 선택 전에 ‘품목명 수정’을 누르고 새 이름을 보내주세요.\n"
+        "'연도별 HG 사용 내역' 시트에 저장하려면 이희은 카드로 고정되니 목적만 골라주세요. 영수증 날짜로 연도와 월을 선택해요.\n\n"
         "앞으로 다른 직장 업무 기능도 여기에 추가될 예정이에요.",
     )
 
@@ -81,6 +84,7 @@ def _merchant_choices(state, private):
             choices.append(name)
             seen.add(name.casefold())
 
+    add(state.get("caption_merchant"))
     add(state.get("detected_merchant"))
     add("쿠팡")
     if private:
@@ -106,16 +110,6 @@ def _merchant_keyboard(choices):
     return InlineKeyboardMarkup(rows)
 
 
-def _receipt_card_keyboard() -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(f"{c} {info['buyer']} ({info['biz']})", callback_data=f"rcpt:card:{c}")]
-        for c, info in expense_sheet.CARD_INFO.items()
-    ]
-    rows.append(_edit_row())
-    rows.append([InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")])
-    return InlineKeyboardMarkup(rows)
-
-
 def _receipt_purpose_keyboard() -> InlineKeyboardMarkup:
     rows = [[InlineKeyboardButton(p, callback_data=f"rcpt:purpose:q{i}")]
             for i, p in enumerate(expense_sheet.PURPOSE_QUICK)]
@@ -136,6 +130,7 @@ def _receipt_purpose_all_keyboard() -> InlineKeyboardMarkup:
 def _receipt_summary_text(state: dict, extra: str = "") -> str:
     lines = [
         "📦 영수증 인식 완료",
+        "카드: 이희은 (고정)",
         f"날짜: {state.get('date') or '?'}",
         f"구매처: {state.get('merchant') or '빈칸으로 저장'}",
         f"품목명: {state.get('items') or '?'}",
@@ -151,13 +146,17 @@ def _receipt_summary_text(state: dict, extra: str = "") -> str:
 
 async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """영수증 캡쳐 사진 → 비전으로 날짜/금액/구매물품을 읽고
-    카드·목적을 버튼으로 받아 'HG 사용 내역' 시트에 바로 기입."""
+    목적을 버튼으로 받아 'HG 사용 내역' 시트에 바로 기입."""
     if not _auth(update):
         return
 
     chat_id = update.message.chat_id
     await update.message.chat.send_action("typing")
 
+    caption = (update.message.caption or "").strip()
+    if len(caption) > 100 or len(caption.splitlines()) > 1:
+        await update.message.reply_text("사진 설명 전체가 구매처로 저장돼요. 구매처만 한 줄로 100자 이내로 적거나 설명 없이 다시 보내주세요.")
+        return
     photo = update.message.photo[-1]
     tg_file = await context.bot.get_file(photo.file_id)
     file_bytes = bytes(await tg_file.download_as_bytearray())
@@ -185,11 +184,11 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "date": data["date"],
         "amount": int(data["amount"]),
         "detected_merchant": data.get("merchant", ""),
-        "merchant": data.get("merchant", ""),
+        "caption_merchant": caption,
+        "merchant": caption or data.get("merchant", ""),
         "item_price": data.get("item_price", False),
         "items": data.get("items_summary") or "",
         "order_no": data.get("order_no") or "",
-        "card": None,
         "purpose": None,
     }
     text, keyboard = _review(state)
@@ -205,10 +204,8 @@ def _review(state):
             [InlineKeyboardButton("✅ 이 금액으로 저장", callback_data="rcpt:confirm_dup"),
              InlineKeyboardButton("❌ 취소", callback_data="rcpt:cancel")],
         ])
-    if state["card"]:
-        keyboard = _receipt_purpose_all_keyboard if state.get("more") else _receipt_purpose_keyboard
-        return _receipt_summary_text(state, "목적을 선택해주세요 👇"), keyboard()
-    return _receipt_summary_text(state, "카드를 선택해주세요 👇"), _receipt_card_keyboard()
+    keyboard = _receipt_purpose_all_keyboard if state.get("more") else _receipt_purpose_keyboard
+    return _receipt_summary_text(state, "목적을 선택해주세요 👇"), keyboard()
 
 
 async def item_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -259,7 +256,7 @@ async def _refresh_warning(state, notify):
 
 
 async def _finalize_receipt(query, chat_id: int, state: dict):
-    """카드+목적이 다 정해진 뒤 — 중복 의심 건이면 한 번 더 확인받고, 아니면 바로 기입."""
+    """목적이 정해진 뒤 — 중복 의심 건이면 한 번 더 확인받고, 아니면 바로 기입."""
     try:
         warning = _duplicate_warning(state)
     except Exception as e:
@@ -284,7 +281,7 @@ async def _write_receipt_row(query, chat_id: int, state: dict):
         row = expense_sheet.find_next_row(ws)
         expense_sheet.append_expense_row(
             ws, row,
-            iso_date=state["date"], card=state["card"], items=state["items"],
+            iso_date=state["date"], card=_FIXED_CARD, items=state["items"],
             purpose=state["purpose"], amount=state["amount"], order_no=state["order_no"], merchant=state["merchant"],
         )
     except Exception as e:
@@ -293,7 +290,7 @@ async def _write_receipt_row(query, chat_id: int, state: dict):
     finally:
         _pending_receipt.pop(chat_id, None)
 
-    info = expense_sheet.CARD_INFO[state["card"]]
+    info = expense_sheet.CARD_INFO[_FIXED_CARD]
     gid = ws.id
     await query.edit_message_text(
         "✅ 영수증 입력 완료\n"
@@ -369,14 +366,6 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         state["editing"] = field
         return
     if editing:
-        return
-
-    if data.startswith("rcpt:card:"):
-        state["card"] = data.split(":", 2)[2]
-        await query.edit_message_text(
-            _receipt_summary_text(state, "목적을 선택해주세요 👇"),
-            reply_markup=_receipt_purpose_keyboard(),
-        )
         return
 
     if data == "rcpt:more":
